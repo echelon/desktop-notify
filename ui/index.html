@@ -52,7 +52,9 @@
       </div>
       <p id="sound-status" class="sound-status" role="status" aria-live="polite"></p>
     </section>
-    <section id="master-volume" class="master-volume" aria-label="Volume for all agents"></section>
+    <section id="master-volume" class="master-volume" aria-label="Volume for all agents">
+      <label class="auto-focus" title="Checked: new alerts bring this window to the front and focus it.&#10;Unchecked: alerts still sound and list here, but the window stays where it is.&#10;POST /desktop/auto_focus {&quot;enabled&quot;: true|false}"><input id="auto-focus" type="checkbox" checked> Auto-focus</label>
+    </section>
     <footer><span id="connection" class="connection">Connecting…</span><button id="api" class="footer-link" type="button" title="Web interface and REST API reference">Web API ↗</button><span class="footer-hint">Always on top · <kbd>esc</kbd> to hide</span></footer>
     <div id="resize" aria-hidden="true"></div>
   </div>

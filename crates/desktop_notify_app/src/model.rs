@@ -36,6 +36,15 @@ pub fn visibility_change(previous: &[&str], next: &[(&str, bool)]) -> Visibility
   }
 }
 
+/// Auto-focus off: a new alert never shows, raises, or focuses the window, so
+/// `Show` becomes `Keep` (a visible window stays put). Hiding is unaffected.
+pub fn with_auto_focus(change: VisibilityChange, auto_focus: bool) -> VisibilityChange {
+  match change {
+    VisibilityChange::Show if !auto_focus => VisibilityChange::Keep,
+    change => change,
+  }
+}
+
 /// The tray bell swings while the alert sound should be playing: some row is
 /// alerting, and it is neither snoozed nor unreachable. Offline, the retained
 /// rows may be stale and the service's sound has stopped with it.
@@ -153,5 +162,14 @@ mod tests {
     );
     assert_eq!(visibility_change(&["a"], &[]), VisibilityChange::Hide);
     assert_eq!(visibility_change(&[], &[]), VisibilityChange::Keep);
+  }
+
+  #[test]
+  fn auto_focus_off_never_opens_the_window_but_still_hides_it() {
+    let new_alert = || visibility_change(&["a"], &[("b", true), ("a", true)]);
+    assert_eq!(with_auto_focus(new_alert(), true), VisibilityChange::Show);
+    assert_eq!(with_auto_focus(new_alert(), false), VisibilityChange::Keep);
+    let emptied = visibility_change(&["a"], &[]);
+    assert_eq!(with_auto_focus(emptied, false), VisibilityChange::Hide);
   }
 }

@@ -44,6 +44,9 @@ pub struct Backup {
   volume: u8,
   #[serde(default)]
   muted: bool,
+  /// Backups from before the setting existed read as on, the earlier behavior.
+  #[serde(default = "enabled")]
+  auto_focus: bool,
   /// Session ID → the tool call its `input_needed` row waits on.
   #[serde(default)]
   waiting_tools: HashMap<String, String>,
@@ -55,6 +58,10 @@ fn full_volume() -> u8 {
   notify_types::MAX_VOLUME
 }
 
+fn enabled() -> bool {
+  true
+}
+
 impl Backup {
   /// Copies the state; call with the lock held, then write after releasing it.
   pub fn of(state: &NotificationState) -> Self {
@@ -64,6 +71,7 @@ impl Backup {
       snoozed_until: state.snoozed_until,
       volume: state.volume,
       muted: state.muted,
+      auto_focus: state.auto_focus,
       waiting_tools: state.waiting_tools.clone(),
       notifications: state.active.clone(),
     }
@@ -88,6 +96,7 @@ impl Backup {
     state.snoozed_until = self.snoozed_until;
     state.volume = self.volume.min(notify_types::MAX_VOLUME);
     state.muted = self.muted;
+    state.auto_focus = self.auto_focus;
     state.active = rows;
   }
 
@@ -97,6 +106,7 @@ impl Backup {
       && self.snoozed_until == other.snoozed_until
       && self.volume == other.volume
       && self.muted == other.muted
+      && self.auto_focus == other.auto_focus
       && self.waiting_tools == other.waiting_tools
   }
 }
@@ -231,6 +241,7 @@ mod tests {
     state.waiting_tools.insert("one".into(), "tool-1".into());
     state.volume = 35;
     state.muted = true;
+    state.auto_focus = false;
     state.active[0].volume = 60;
     state.active[1].muted = true;
     write(&path, &Backup::of(&state)).unwrap();
@@ -248,6 +259,7 @@ mod tests {
     assert_eq!(restored.snoozed_until, state.snoozed_until);
     assert_eq!(restored.waiting_tools, state.waiting_tools);
     assert_eq!((restored.volume, restored.muted), (35, true));
+    assert!(!restored.auto_focus);
     // Overwriting replaces the previous backup.
     state.active.truncate(1);
     write(&path, &Backup::of(&state)).unwrap();
@@ -295,6 +307,7 @@ mod tests {
       snoozed_until: None,
       volume: 200,
       muted: false,
+      auto_focus: true,
       waiting_tools: HashMap::from([
         ("one".into(), "tool".into()),
         ("gone".into(), "tool".into()),

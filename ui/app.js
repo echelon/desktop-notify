@@ -10,6 +10,7 @@ const pending = new Set();
 const statuses = new Map();
 let soundPending = false;
 let soundError = '';
+let autoFocusPending = false;
 
 const STATES = {
   working: { label: 'Working', alerting: false },
@@ -462,7 +463,26 @@ function renderSound() {
   let text = sound.alerting ? (audible ? 'Sound on' : 'Muted') : 'All sounds stopped';
   if (snoozed) text = `Snoozed · resumes in ${formatRemaining(remaining)}`;
   byId('sound-status').textContent = soundError || text;
+  // The service owns the setting; while a change is in flight, keep the user's tick.
+  const autoFocus = byId('auto-focus');
+  if (!autoFocusPending) autoFocus.checked = sound.auto_focus !== false;
+  autoFocus.disabled = autoFocusPending || !snapshot.connected;
 }
+
+/* Auto-focus: whether new alerts raise and focus this window. Stored by the
+   service (older services omit it, which means on); the native poller obeys it. */
+byId('auto-focus').addEventListener('change', async () => {
+  if (autoFocusPending || !snapshot.connected) return;
+  autoFocusPending = true;
+  soundError = '';
+  renderSound();
+  try { await invoke('set_auto_focus', { enabled: byId('auto-focus').checked }); }
+  catch (error) { soundError = String(error); }
+  finally {
+    autoFocusPending = false;
+    renderSound();
+  }
+});
 
 /* Global volume. Created up front: the bar stays visible with no tasks. */
 const masterVolume = createVolumeControl(

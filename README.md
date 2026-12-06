@@ -69,8 +69,10 @@ a service restart, but not a reboot.
   `POST /dismiss/{id}` (Clear) removes one row. Both return `{stopped: bool}`, and
   stale IDs are harmless.
 - `GET /notifications` returns all rows, including quiet ones.
-- `GET /sound` returns `{snoozed_until, alerting, volume, muted}` (`snoozed_until` is an RFC
-  3339 UTC timestamp or `null`).
+- `GET /sound` returns `{snoozed_until, alerting, volume, muted, auto_focus}` (`snoozed_until`
+  is an RFC 3339 UTC timestamp or `null`).
+- `POST /desktop/auto_focus` with `{"enabled": false}` stops new alerts from showing or
+  focusing the tray app's window; they still sound and list. On is the default.
 - `POST /sound/volume` with `{"volume": 40}` and/or `{"muted": true}` sets the global volume
   (0 to 100). `POST /volume/{id}` takes the same body for one row, which keeps it across that
   session's updates; a stale ID returns `{"updated": false}`. Sound plays at the product of
@@ -235,7 +237,10 @@ The build creates and ad-hoc signs **`target/desktop/Desktop Notify.app`**. Its 
 shell, dark frameless UI, and tray behavior follow the sibling Todo app. The
 frontend is plain HTML/CSS/JavaScript bundled by Tauri; no Node build step is needed.
 
-- New alerts open the window above other apps, on every Space, including full-screen apps.
+- New alerts open the window above other apps, on every Space, including full-screen apps,
+  while **Auto-focus** (the checkbox beside the volume slider) is checked. Unchecked,
+  alerts still sound, list, and animate the tray bell, but the window never pops up or
+  takes focus; open it from the tray. The service keeps the setting.
 - Each row shows its task state (**Working**, **Input needed**, **Finished**,
   **Failed**, or a dimmed "ignored"/"seen" variant), a short session ID, and its
   own **Focus**, **Dismiss** (alerting rows only), and **×** buttons. **Focus**

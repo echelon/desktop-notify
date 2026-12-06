@@ -29,6 +29,10 @@ pub struct NotificationState {
   pub volume: u8,
   /// Global mute; the loop keeps running at zero gain.
   pub muted: bool,
+  /// Whether the desktop app shows and focuses its window for new alerts. A
+  /// user preference stored here so the stateless app and the web interface
+  /// share it, and it survives app restarts.
+  pub auto_focus: bool,
   /// Session ID → the tool call an `input_needed` row is waiting on. Tools run in
   /// parallel, so only that call finishing may resume the row to `working`.
   pub waiting_tools: std::collections::HashMap<String, String>,
@@ -44,6 +48,7 @@ impl Default for NotificationState {
       snoozed_until: None,
       volume: notify_types::MAX_VOLUME,
       muted: false,
+      auto_focus: true,
       waiting_tools: Default::default(),
       desktop: Default::default(),
       desktop_seen: None,

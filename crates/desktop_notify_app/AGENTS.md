@@ -21,7 +21,9 @@ frontend lives in `../../ui/` and has its own rules.
 
 ## Window and connection behavior
 
-- New/replaced notification IDs in an alerting state show the window; a row
+- New/replaced notification IDs in an alerting state show the window, but only
+  while the service's `auto_focus` (read from `/sound`) is on; off, neither polls
+  nor `window_ready` show or focus it (`model::with_auto_focus`). A row
   becoming `working` or quiet does not. Unchanged, reordered, or silenced
   rows preserve visibility; removing one row must not hide other rows. Removing
   the final row hides the window, except after the app's own Clear all

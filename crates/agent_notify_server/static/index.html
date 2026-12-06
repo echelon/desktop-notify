@@ -86,6 +86,7 @@
       <button id="clear-all" class="danger" type="button" title="POST /stop">Clear all tasks</button>
     </div>
     <div id="master-volume"></div>
+    <label class="status-line" title='Whether new alerts bring the tray app&apos;s window to the front. Off: alerts still sound and list, but the window stays put.&#10;POST /desktop/auto_focus {"enabled": true|false}'><input id="auto-focus" type="checkbox" checked> Auto-focus the tray app's window for new alerts</label>
     <p class="status-line"><span id="sound-status" role="status">…</span></p>
     <p class="status-line muted">Last request: <span id="last-request">none</span></p>
   </section>
@@ -154,12 +155,13 @@
     <h3>Sound</h3>
     <div class="table-wrap"><table>
       <tr><th>Endpoint</th><th>Effect</th></tr>
-      <tr><td><code>GET /sound</code></td><td><code>{snoozed_until, alerting, volume, muted}</code> (<code>snoozed_until</code> is RFC 3339 UTC or null)</td></tr>
+      <tr><td><code>GET /sound</code></td><td><code>{snoozed_until, alerting, volume, muted, auto_focus}</code> (<code>snoozed_until</code> is RFC 3339 UTC or null)</td></tr>
       <tr><td><code>POST /sound/volume</code></td><td><code>{volume?, muted?}</code> (0–100): global volume for all rows, multiplied by each row's own. Applies to sound already playing; returns the same as <code>GET /sound</code></td></tr>
       <tr><td><code>POST /sound/stop</code> (also <code>GET</code>)</td><td>Acknowledge every alerting row and cancel any snooze; rows stay</td></tr>
       <tr><td><code>GET /stop</code></td><td>Legacy stop-sound alias: same as GET /sound/stop; rows and Focus targets stay</td></tr>
       <tr><td><code>POST /sound/snooze</code></td><td><code>{"seconds": 1–86400}</code>: mute until that wall-clock time</td></tr>
       <tr><td><code>POST /sound/resume</code></td><td>End a snooze early</td></tr>
+      <tr><td><code>POST /desktop/auto_focus</code></td><td><code>{"enabled": bool}</code>: whether new alerts may show and focus the tray app's window (default on, kept in the task backup). Off, alerts still sound, list, and animate the tray bell; the window stays where it is. Changes no rows or sound; returns the same as <code>GET /sound</code></td></tr>
     </table></div>
 
     <h3>Read and service</h3>
@@ -178,6 +180,7 @@
 curl -X POST BASE/sound/stop        # quiet everything, keep the rows
 curl -X POST BASE/sound/snooze -H 'Content-Type: application/json' -d '{"seconds":300}'
 curl -X POST BASE/sound/volume -H 'Content-Type: application/json' -d '{"volume":40}'
+curl -X POST BASE/desktop/auto_focus -H 'Content-Type: application/json' -d '{"enabled":false}'
 curl BASE/notifications</pre>
   </section>
 </main>
@@ -310,6 +313,7 @@ function renderSound() {
   byId('stop-sound').disabled = !sound.alerting && !snoozed;
   byId('clear-all').disabled = snapshot.rows.length === 0;
   if (!adjusting()) masterVolume.show(sound);
+  byId('auto-focus').checked = sound.auto_focus !== false;
   // Muted rows are skipped, so sound only stops if nothing audible is left.
   const audible = !sound.muted && (sound.volume ?? 100) > 0
     && snapshot.rows.some((row) => STATES[row.state]?.[1] && !row.muted && (row.volume ?? 100) > 0);
@@ -437,6 +441,7 @@ byId('snooze-1').addEventListener('click', () => call('POST', '/sound/snooze', {
 byId('snooze-5').addEventListener('click', () => call('POST', '/sound/snooze', { seconds: 300 }));
 byId('resume').addEventListener('click', () => call('POST', '/sound/resume'));
 byId('clear-all').addEventListener('click', () => call('POST', '/stop'));
+byId('auto-focus').addEventListener('change', (event) => call('POST', '/desktop/auto_focus', { enabled: event.target.checked }));
 refresh();
 setInterval(refresh, 1000);
 </script>

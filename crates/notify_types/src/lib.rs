@@ -161,9 +161,14 @@ pub struct SoundState {
   pub volume: u8,
   /// Global mute. The loop keeps running silently, so unmuting is immediate.
   pub muted: bool,
+  /// Whether the desktop app may show and focus its window for new alerts.
+  /// Off, alerts still sound and animate the tray, but the window stays where
+  /// it is until the user opens it. Older services omit it and read as on.
+  pub auto_focus: bool,
 }
 
-// Hand-written so an older service without these fields reads as full volume.
+// Hand-written so an older service without these fields reads as full volume
+// with auto-focus on, the behavior before either setting existed.
 impl Default for SoundState {
   fn default() -> Self {
     Self {
@@ -171,6 +176,7 @@ impl Default for SoundState {
       alerting: false,
       volume: MAX_VOLUME,
       muted: false,
+      auto_focus: true,
     }
   }
 }
@@ -437,6 +443,10 @@ mod tests {
     assert!(json.get("volume").is_none() && json.get("muted").is_none());
     let sound: SoundState = serde_json::from_str(r#"{"alerting":true}"#).unwrap();
     assert_eq!((sound.volume, sound.muted), (MAX_VOLUME, false));
+    assert!(
+      sound.auto_focus,
+      "an older service means auto-focus stays on"
+    );
   }
 
   #[test]
@@ -462,7 +472,7 @@ mod tests {
     let json = serde_json::to_string(&state).unwrap();
     assert_eq!(
       json,
-      r#"{"snoozed_until":"2026-09-27T15:04:05Z","alerting":true,"volume":100,"muted":false}"#
+      r#"{"snoozed_until":"2026-09-27T15:04:05Z","alerting":true,"volume":100,"muted":false,"auto_focus":true}"#
     );
     assert_eq!(serde_json::from_str::<SoundState>(&json).unwrap(), state);
     assert_eq!(

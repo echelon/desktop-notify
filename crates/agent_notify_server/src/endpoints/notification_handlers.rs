@@ -451,6 +451,7 @@ pub(crate) fn sound_state(current: &NotificationState) -> notify_types::SoundSta
     alerting: current.active.iter().any(|n| n.state.is_alerting()),
     volume: current.volume,
     muted: current.muted,
+    auto_focus: current.auto_focus,
   }
 }
 
@@ -595,6 +596,28 @@ pub async fn set_sound_volume(
   current.volume = volume.unwrap_or(current.volume);
   current.muted = request.muted.unwrap_or(current.muted);
   reconcile_audio(&state, &mut current);
+  HttpResponse::Ok().json(sound_state(&current))
+}
+
+/// Body of `POST /desktop/auto_focus`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AutoFocusRequest {
+  enabled: bool,
+}
+
+/// Whether the desktop app may show and focus its window for new alerts
+/// (`POST /desktop/auto_focus`). Changes no rows, sound, or playback; returns
+/// the same body as `GET /sound`, which carries the setting to the app.
+pub async fn set_auto_focus(
+  state: web::Data<ServerState>,
+  request: web::Json<AutoFocusRequest>,
+) -> HttpResponse {
+  let mut current = state
+    .notifications
+    .lock()
+    .unwrap_or_else(|e| e.into_inner());
+  current.auto_focus = request.enabled;
   HttpResponse::Ok().json(sound_state(&current))
 }
 

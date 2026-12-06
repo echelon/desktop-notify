@@ -39,6 +39,7 @@ fn routes(cfg: &mut web::ServiceConfig) {
     .route("/sound/resume", web::post().to(resume_sound))
     .route("/sound/volume", web::post().to(set_sound_volume))
     .route("/volume/{id}", web::post().to(set_row_volume))
+    .route("/desktop/auto_focus", web::post().to(set_auto_focus))
     .configure(stop_handler::routes);
 }
 
@@ -1413,4 +1414,39 @@ async fn clearing_everything_keeps_the_global_volume() {
   let current = state.notifications.lock().unwrap();
   assert!(current.active.is_empty());
   assert_eq!((current.volume, current.muted), (35, true));
+}
+
+#[actix_web::test]
+async fn auto_focus_is_a_setting_that_changes_no_rows_or_sound() {
+  let (state, commands) = state();
+  let app = test::init_service(App::new().app_data(state.clone()).configure(routes)).await;
+  let row = alert!(&app, "/awaiting_user_input", "a");
+  drain(&commands);
+  let request = test::TestRequest::get().uri("/sound").to_request();
+  let sound: SoundState = test::call_and_read_body_json(&app, request).await;
+  assert!(sound.auto_focus, "on by default");
+
+  let response = post_json!(&app, "/desktop/auto_focus", r#"{"enabled":false}"#);
+  assert_eq!(response.status(), StatusCode::OK);
+  let sound: SoundState = test::read_body_json(response).await;
+  assert!(!sound.auto_focus && sound.alerting);
+  for body in [r#"{}"#, r#"{"enabled":"no"}"#, r#"{"enabled":true,"x":1}"#] {
+    let response = post_json!(&app, "/desktop/auto_focus", body);
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{body}");
+  }
+  let current = state.notifications.lock().unwrap();
+  assert!(!current.auto_focus);
+  assert_eq!(current.active.len(), 1);
+  assert_eq!(current.active[0].id, row.id);
+  assert_eq!(current.active[0].state, TaskState::InputNeeded);
+  drop(current);
+  assert!(
+    drain(&commands).is_empty(),
+    "the setting never touches audio"
+  );
+
+  // Clear all keeps it, like the global volume.
+  let request = test::TestRequest::post().uri("/stop").to_request();
+  test::call_service(&app, request).await;
+  assert!(!state.notifications.lock().unwrap().auto_focus);
 }

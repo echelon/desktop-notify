@@ -34,6 +34,9 @@ Use two-space JavaScript indentation and follow the existing CSS style/tokens.
   web interface keeps per-row volume). The control shows its own value
   while held, sending, or settling, then returns to the service's. Clear all
   (`clear_all_notifications`, `POST /stop`) sits with the global sound buttons.
+- The Auto-focus checkbox in the volume bar reflects `sound.auto_focus` (missing
+  means on) and calls `set_auto_focus`. The service stores it; keep the user's
+  tick only while the request is in flight.
 - Filter chips (All, Needs you, Asking, Working, Done, with counts) and the sort
   menu (Needs you first, Working first, Last update, First seen, plus a
   newest/oldest toggle) are view-only: never persist them, call the service, or

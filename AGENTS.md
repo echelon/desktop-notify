@@ -153,12 +153,13 @@ for, waiting for, ran for, and finished/failed "N minutes ago".
 
 | Endpoint | Effect |
 | --- | --- |
-| `GET /sound` | `{snoozed_until, alerting, volume, muted}`; `snoozed_until` is RFC 3339 UTC or null. |
+| `GET /sound` | `{snoozed_until, alerting, volume, muted, auto_focus}`; `snoozed_until` is RFC 3339 UTC or null. |
 | `POST /sound/volume` | `{volume?, muted?}` (0–100): global volume, multiplied by the playing row's own. Applies live without restarting the loop. Returns the same as `GET /sound`. |
 | `POST /sound/stop` (also `GET`) | Stop sound: acknowledge every alerting row and cancel any snooze. Rows stay. |
 | `GET /stop` | Legacy `stop-sound` alias: identical to `GET /sound/stop`; rows and Focus targets stay. |
 | `POST /sound/snooze` | `{seconds}` (1–86400): mute until now + seconds. Replaces an earlier snooze. |
 | `POST /sound/resume` | End a snooze early. |
+| `POST /desktop/auto_focus` | `{enabled}`: whether new alerts may show and focus the app's window (default on). Changes no rows or sound. Returns the same as `GET /sound`. |
 
 **Reading and service** (reads never change playback, except that noticing an
 elapsed snooze resumes sound):
@@ -187,6 +188,7 @@ W = web interface at `GET /`, S = `stop-sound` shell alias in
 | `POST /focused/{id}` | A (after the Focus button, best-effort) |
 | `POST /sound/stop` | A, W, S (`curl -fsS -m 1 -X POST http://127.0.0.1:43110/sound/stop`) |
 | `POST /sound/resume` | W |
+| `POST /desktop/auto_focus` | A, W (Auto-focus checkbox) |
 | `POST /stop` | A ("Clear all"), W ("Clear all tasks") |
 | `GET /stop` | shells still holding the old `stop-sound` alias |
 | `POST /desktop/status` | A (heartbeat) |
@@ -330,15 +332,17 @@ its task start.
   gap, jitter, and escalation schedules). Questions and failures use the await
   sound; finished turns use the done sound.
 - **Window and tray:** a frameless, always-on-top window on every Space and over
-  full-screen apps. Only new alerting rows open it. Clearing the last row with its ×
+  full-screen apps. Only new alerting rows open it, and only while **Auto-focus**
+  (checkbox beside the volume, `auto_focus` in the service) is on; off, the window
+  never shows, raises, or takes focus by itself, even at launch. Clearing the last row with its ×
   hides it; **Clear all** keeps it open ("All caught up"). Hide (header −), Escape, and closing send it to the tray, which recalls it;
   the header × also stops sound (`POST /sound/stop`). The tray
   tooltip counts tasks needing attention, and the bell turns gold, gently tilts
   left and right, and ripples sound waves while any row is alerting, unless
   snoozed or offline. The app reconnects after service restarts and keeps its
   last snapshot while offline.
-- **Task backup:** the service writes rows, the snooze deadline, global volume, and
-  waiting tools as TOML to `/tmp/desktop-notify/state-<port>.toml` (directory 0700,
+- **Task backup:** the service writes rows, the snooze deadline, global volume,
+  auto-focus, and waiting tools as TOML to `/tmp/desktop-notify/state-<port>.toml` (directory 0700,
   file 0600, atomic rename) every 5 minutes when changed and on SIGTERM/SIGINT,
   waiting at most 1 s at shutdown. On start it restores that file once, revalidating
   every row, then resumes sound for alerting rows. Missing, corrupt, other-format,

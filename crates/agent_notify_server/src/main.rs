@@ -119,6 +119,7 @@ async fn main() -> anyhow::Result<()> {
       .route("/sound/volume", web::post().to(set_sound_volume))
       .route("/volume/{id}", web::post().to(set_row_volume))
       .route("/desktop/status", web::post().to(desktop_status))
+      .route("/desktop/auto_focus", web::post().to(set_auto_focus))
   })
   .bind(&bind_address)?;
   notifications::launch_desktop_app(server.addrs()[0]);

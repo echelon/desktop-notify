@@ -36,12 +36,13 @@ endpoint) is in the workspace [AGENTS.md](../../AGENTS.md#http-api-current-api-v
 | POST | `/dismiss/{id}` | Clear one row. |
 | POST | `/focused/{id}` | Record that the app focused this row's terminal; changes nothing else. |
 | GET | `/notifications` | All rows, newest first. |
-| GET | `/sound` | `{snoozed_until, alerting, volume, muted}`. |
+| GET | `/sound` | `{snoozed_until, alerting, volume, muted, auto_focus}`. |
 | POST | `/sound/volume` | `{volume?, muted?}` (0–100): global volume, multiplied by each row's own. Returns the same as `GET /sound`. |
 | POST | `/volume/{id}` | `{volume?, muted?}` (0–100): this row's volume, kept by its session across updates. Returns `{updated}`; stale IDs return `false`. |
 | POST, GET | `/sound/stop` | Acknowledge every alerting row and cancel any snooze; rows stay. |
 | POST | `/sound/snooze` | `{seconds}` (1–86400): mute until that wall-clock time. |
 | POST | `/sound/resume` | End a snooze early. |
+| POST | `/desktop/auto_focus` | `{enabled}`: whether new alerts may show and focus the tray app's window (default on, kept in the task backup). Changes no rows or sound. Returns the same as `GET /sound`. |
 | GET | `/stop` | Legacy `stop-sound` alias: same as `GET /sound/stop`; rows stay. |
 | POST | `/stop` | Clear every row, cancel any snooze, stop all audio. |
 | GET | `/state` | Rows, sound, audio engine, config, and desktop app status. Read-only. |

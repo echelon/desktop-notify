@@ -10,7 +10,10 @@ use std::sync::{
 };
 use std::time::Duration;
 
-use model::{bell_swings, visibility_change, Notification, Snapshot, SoundState, VisibilityChange};
+use model::{
+  bell_swings, visibility_change, with_auto_focus, Notification, Snapshot, SoundState,
+  VisibilityChange,
+};
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -96,13 +99,12 @@ async fn focus_notification(
 #[tauri::command]
 fn window_ready(app: AppHandle, state: State<'_, AppState>) {
   state.ready.store(true, Ordering::SeqCst);
-  if !state
-    .snapshot
-    .lock()
-    .unwrap_or_else(|e| e.into_inner())
-    .notifications
-    .is_empty()
-  {
+  // With auto-focus off, a launch (often by a hook for a new alert) stays in
+  // the tray too; the user opens the window from the tray icon.
+  let snapshot = state.snapshot.lock().unwrap_or_else(|e| e.into_inner());
+  let show = !snapshot.notifications.is_empty() && snapshot.sound.auto_focus;
+  drop(snapshot);
+  if show {
     show_window(&app);
   }
 }
@@ -152,6 +154,21 @@ async fn set_sound_volume(
     .client
     .post(format!("{}/sound/volume", state.service))
     .json(&serde_json::json!({ "volume": volume, "muted": muted }));
+  update_sound(&app, &state, request).await
+}
+
+/// Auto-focus (`POST /desktop/auto_focus`): whether new alerts may show and
+/// focus the window. The service stores it; the poller reads it from `/sound`.
+#[tauri::command]
+async fn set_auto_focus(
+  enabled: bool,
+  app: AppHandle,
+  state: State<'_, AppState>,
+) -> Result<(), String> {
+  let request = state
+    .client
+    .post(format!("{}/desktop/auto_focus", state.service))
+    .json(&serde_json::json!({ "enabled": enabled }));
   update_sound(&app, &state, request).await
 }
 
@@ -316,6 +333,9 @@ fn start_polling(app: AppHandle) {
         } else {
           change
         };
+        // Auto-focus off: alerts still sound, list, and animate the bell, but
+        // never raise, show, or focus the window; a visible one stays put.
+        let change = with_auto_focus(change, next.sound.auto_focus);
         let changed = *previous != next;
         *previous = next.clone();
         (next, change, changed)
@@ -488,6 +508,7 @@ fn main() {
       open_web_interface,
       snooze_sound,
       set_sound_volume,
+      set_auto_focus,
       clear_all_notifications
     ])
     .setup(|app| {

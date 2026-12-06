@@ -454,3 +454,30 @@ test('header × hides the window and stops all sound; − only hides', async () 
   assert.ok(names.includes('stop_all_sound'));
   assert.ok(!names.includes('clear_all_notifications') && !names.includes('dismiss_notification'));
 });
+
+test('Auto-focus checkbox shows the service setting and calls its own command', async () => {
+  let release;
+  const page = await ui([notification()], (command) => {
+    if (command === 'set_auto_focus') return new Promise((resolve) => { release = resolve; });
+  }, { alerting: true });
+  const box = page.element('auto-focus');
+  assert.equal(box.checked, true, 'missing setting (older service) means on');
+  page.update([notification()], true, { alerting: true, auto_focus: false });
+  assert.equal(box.checked, false);
+
+  box.checked = true;
+  const pending = box.handlers.change();
+  assert.deepEqual(lastCall(page), ['set_auto_focus', { enabled: true }]);
+  assert.equal(box.disabled, true);
+  page.update([notification()], true, { alerting: true, auto_focus: false });
+  assert.equal(box.checked, true, 'a poll does not undo the tick in flight');
+  release();
+  await pending;
+  page.update([notification()], true, { alerting: true, auto_focus: true });
+  assert.equal(box.checked, true);
+  assert.equal(box.disabled, false);
+  assert.ok(!page.calls.some(([name]) => name === 'hide_window' || name === 'stop_all_sound'));
+
+  page.update([notification()], false, { alerting: true, auto_focus: true });
+  assert.equal(box.disabled, true);
+});
