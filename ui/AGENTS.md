@@ -22,14 +22,16 @@ Use two-space JavaScript indentation and follow the existing CSS style/tokens.
 ## Product behavior
 
 - Keep Focus, Dismiss, Stop sound, Clear, and Hide distinct. Focus must not invoke
-  hide, acknowledge, or clear. (The native command reports `POST /focused/{id}`
-  afterwards, which only records a timestamp.) Dismiss (`acknowledge_notification`) appears only on
+  hide or clear. The native `focus_notification` command itself acknowledges that
+  one row (stopping its sound) alongside focusing, then reports `POST /focused/{id}`;
+  the UI does not call `acknowledge_notification` for it. Dismiss (`acknowledge_notification`) appears only on
   alerting rows and acknowledges that row alone. Stop sound and Snooze are global
   controls in the bar above the footer; they retain every row. Clear (×) removes
-  only its row. Hide and keyboard shortcuts only hide the window.
+  only its row. Hide (header −) and keyboard shortcuts only hide the window; the
+  header × hides it and then invokes `stop_all_sound`, never clearing rows.
 - Volume is separate from Stop sound and Snooze: the always-visible bar sets the
-  global volume (`set_sound_volume`), and each row's smaller control sets its own
-  (`set_notification_volume`). Sound is their product. A control shows its own value
+  global volume (`set_sound_volume`). Rows have no volume control in the app (the
+  web interface keeps per-row volume). The control shows its own value
   while held, sending, or settling, then returns to the service's. Clear all
   (`clear_all_notifications`, `POST /stop`) sits with the global sound buttons.
 - Filter chips (All, Needs you, Asking, Working, Done, with counts) and the sort

@@ -24,12 +24,14 @@ frontend lives in `../../ui/` and has its own rules.
 - New/replaced notification IDs in an alerting state show the window; a row
   becoming `working` or quiet does not. Unchanged, reordered, or silenced
   rows preserve visibility; removing one row must not hide other rows. Removing
-  the final row hides the window. A user-hidden alert stays hidden until a new
+  the final row hides the window, except after the app's own Clear all
+  (`keep_open_when_emptied`, consumed by the next connected empty poll). A user-hidden alert stays hidden until a new
   ID arrives or the tray is recalled.
 - Preserve the `window_ready` handshake so startup alerts appear after the UI
   has subscribed and rendered. Do not show an uninitialized webview.
-- Closing/minimizing and Escape hide to tray. Only Quit exits. Focus leaves the
-  notification window available for later Stop sound/Clear actions.
+- Closing/minimizing and Escape hide to tray (the header × also stops sound). Only Quit exits. Focus leaves the
+  notification window available for later Clear actions. Focus acknowledges
+  only its own row (stopping its sound) concurrently with the native focus.
 - Preserve the macOS accessory app, always-on-top/all-Spaces behavior, full-screen
   auxiliary behavior, tray recall, and the tray bell's alert animation.
 - Poll `/notifications` (currently every 400 ms), retain the last snapshot on

@@ -28,6 +28,10 @@ struct AppState {
   client: reqwest::Client,
   snapshot: Mutex<Snapshot>,
   ready: AtomicBool,
+  /// Transient UI state: set by Clear all so the poll that observes the emptied
+  /// list keeps the window open instead of hiding it. Consumed by the first
+  /// connected empty poll, so it cannot suppress a later, unrelated hide.
+  keep_open_when_emptied: AtomicBool,
 }
 
 fn show_window(app: &AppHandle) {
@@ -75,9 +79,14 @@ async fn focus_notification(
       .clone()
       .ok_or("This notification has no terminal information.")?
   };
-  let result = tauri::async_runtime::spawn_blocking(move || focus::focus(&origin))
-    .await
-    .map_err(|e| e.to_string())?;
+  // Focusing a row means the user is attending to it, so it also Dismisses that
+  // row (`POST /acknowledge/{id}`), which stops its sound. This runs alongside
+  // the native focus so the sound stops at once and an offline service never
+  // delays focusing. It is per-row: other sessions keep alerting, and a quiet
+  // or replaced ID is harmlessly ignored by the service.
+  let focusing = tauri::async_runtime::spawn_blocking(move || focus::focus(&origin));
+  let (result, _) = tokio::join!(focusing, update_notification(&id, "acknowledge", &state));
+  let result = result.map_err(|e| e.to_string())?;
   // Afterwards, so recording never delays focusing. It only stamps the row's
   // `user_action_at`; an offline service or a replaced row is not an error.
   let _ = update_notification(&id, "focused", &state).await;
@@ -131,7 +140,7 @@ async fn snooze_sound(
   update_sound(&app, &state, request).await
 }
 
-/// Global volume and mute, multiplied by each row's own (`POST /sound/volume`).
+/// Global volume and mute (`POST /sound/volume`).
 #[tauri::command]
 async fn set_sound_volume(
   volume: Option<u8>,
@@ -146,39 +155,23 @@ async fn set_sound_volume(
   update_sound(&app, &state, request).await
 }
 
-/// One row's volume and mute (`POST /volume/{id}`). A stale ID changes nothing.
-#[tauri::command]
-async fn set_notification_volume(
-  id: String,
-  volume: Option<u8>,
-  muted: Option<bool>,
-  state: State<'_, AppState>,
-) -> Result<(), String> {
-  valid_id(&id)?;
-  state
-    .client
-    .post(format!("{}/volume/{id}", state.service))
-    .json(&serde_json::json!({ "volume": volume, "muted": muted }))
-    .send()
-    .await
-    .map_err(|_| OFFLINE.to_string())?
-    .error_for_status()
-    .map_err(|e| e.to_string())?;
-  Ok(())
-}
-
 /// Clear all (`POST /stop`): removes every row, cancels any snooze, and stops
-/// all audio. The next poll reconciles the rows and hides the emptied window.
+/// all audio. The next poll reconciles the rows; unlike clearing the last row
+/// one at a time, the window stays open (showing "All caught up").
 #[tauri::command]
 async fn clear_all_notifications(state: State<'_, AppState>) -> Result<(), String> {
-  state
+  state.keep_open_when_emptied.store(true, Ordering::SeqCst);
+  let result = state
     .client
     .post(format!("{}/stop", state.service))
     .send()
     .await
-    .map_err(|_| OFFLINE.to_string())?
-    .error_for_status()
-    .map_err(|e| e.to_string())?;
+    .map_err(|_| OFFLINE.to_string())
+    .and_then(|r| r.error_for_status().map_err(|e| e.to_string()));
+  if let Err(error) = result {
+    state.keep_open_when_emptied.store(false, Ordering::SeqCst);
+    return Err(error);
+  }
   Ok(())
 }
 
@@ -315,6 +308,14 @@ fn start_polling(app: AppHandle) {
             .map(|n| (n.id.as_str(), n.state.is_alerting()))
             .collect::<Vec<_>>(),
         );
+        let kept_open = next.connected
+          && next.notifications.is_empty()
+          && state.keep_open_when_emptied.swap(false, Ordering::SeqCst);
+        let change = if kept_open && change == VisibilityChange::Hide {
+          VisibilityChange::Keep
+        } else {
+          change
+        };
         let changed = *previous != next;
         *previous = next.clone();
         (next, change, changed)
@@ -474,6 +475,7 @@ fn main() {
       client,
       snapshot: Mutex::new(Snapshot::default()),
       ready: AtomicBool::new(false),
+      keep_open_when_emptied: AtomicBool::new(false),
     })
     .invoke_handler(tauri::generate_handler![
       get_snapshot,
@@ -486,7 +488,6 @@ fn main() {
       open_web_interface,
       snooze_sound,
       set_sound_volume,
-      set_notification_volume,
       clear_all_notifications
     ])
     .setup(|app| {

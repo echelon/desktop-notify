@@ -198,15 +198,11 @@ function createRow(alert) {
   const status = element('p', 'focus-status');
   status.setAttribute('role', 'status');
   const timing = element('p', 'timing');
-  const volume = createVolumeControl(
-    (change) => invoke('set_notification_volume', { id: alert.id, ...change }),
-    (error) => { if (rows.has(alert.id)) { statuses.set(alert.id, error); render(snapshot); } },
-  );
   const meta = element('div', 'row-meta');
-  meta.append(timing, volume.wrap);
-  // Timing and this row's volume sit between the task line and the details.
+  meta.append(timing);
+  // Timing sits between the task line and the details. Volume is global only.
   row.append(heading, meta, details, status);
-  return { row, volume, agent, kind, project, session, title, preview, summary, context, fields, focus, acknowledge, clear, message, status, timing };
+  return { row, agent, kind, project, session, title, preview, summary, context, fields, focus, acknowledge, clear, message, status, timing };
 }
 
 const optionalText = (value) => typeof value === 'string' ? value.trim() : '';
@@ -405,21 +401,11 @@ function render(next) {
     const canFocus = origin && ['terminal_app', 'app_pid', 'pid', 'terminal_id', 'tty', 'window_id', 'window_title'].some((key) => origin[key]);
     refs.focus.disabled = focusing.has(alert.id) || !canFocus;
     refs.focus.textContent = focusing.has(alert.id) ? 'Focusing…' : 'Focus';
-    refs.focus.title = canFocus ? 'Focus the requesting terminal; keep this entry visible\nPOST /focused/{id} (records the time only)' : 'No terminal information was supplied';
+    refs.focus.title = canFocus ? 'Focus the requesting terminal and dismiss this alert (stops its sound); keep this entry visible\nPOST /acknowledge/{id}, then POST /focused/{id}' : 'No terminal information was supplied';
     refs.clear.disabled = pending.has(alert.id) || !next.connected;
     // Only alerting rows can be dismissed; quiet rows are already acknowledged.
     refs.acknowledge.hidden = !STATES[state].alerting;
     refs.acknowledge.disabled = pending.has(alert.id) || !next.connected;
-    const global = volumeOf(next.sound);
-    renderVolume(refs.volume, alert, {
-      enabled: next.connected,
-      label: alert.title,
-      muteTitle: 'Mute this task only; other tasks keep sounding\nPOST /volume/{id} {"muted": true}',
-      sliderTitle: ({ volume, muted }) => {
-        const plays = muted || global.muted ? 0 : Math.round(volume * global.volume / FULL_VOLUME);
-        return `This task ${volume}% × all tasks ${global.volume}% = plays at ${plays}%\nPOST /volume/{id} {"volume": 0–100}`;
-      },
-    });
     refs.status.hidden = !statuses.has(alert.id);
     refs.status.textContent = statuses.get(alert.id) || '';
     renderTiming(refs, alert);
@@ -465,7 +451,7 @@ function renderSound() {
     enabled: snapshot.connected,
     label: 'all tasks',
     muteTitle: 'Mute every task; alerts stay listed\nPOST /sound/volume {"muted": true}',
-    sliderTitle: ({ volume }) => `Volume for all tasks: ${volume}%, multiplied by each task's own volume\nPOST /sound/volume {"volume": 0–100}`,
+    sliderTitle: ({ volume }) => `Volume for all tasks: ${volume}%\nPOST /sound/volume {"volume": 0–100}`,
   });
   // Muted rows are skipped, so sound only stops if nothing audible is left.
   const master = volumeOf(sound);
@@ -535,6 +521,12 @@ byId('api').addEventListener('click', () => invoke('open_web_interface').catch((
 // Refreshes only the countdown and timing text; resuming is decided by the service.
 setInterval(() => { renderSound(); renderTimings(); }, 1000);
 byId('hide').addEventListener('click', () => invoke('hide_window'));
+// × hides like − and also stops sound globally (acknowledging every alerting row,
+// like the Stop sound button). Hiding never waits on, or depends on, the service.
+byId('close').addEventListener('click', () => {
+  invoke('hide_window');
+  updateSound('stop_all_sound');
+});
 const setView = (change) => { Object.assign(view, change); render(snapshot); };
 for (const key of Object.keys(FILTERS)) byId(`filter-${key}`).addEventListener('click', () => setView({ filter: key }));
 byId('filtered-reset').addEventListener('click', () => setView({ filter: 'all' }));

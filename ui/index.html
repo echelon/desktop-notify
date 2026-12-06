@@ -10,7 +10,10 @@
   <div class="app">
     <header id="titlebar" data-tauri-drag-region>
       <span class="brand" data-tauri-drag-region><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg> Notifications <span id="count" class="count"></span></span>
-      <button id="hide" class="icon-button" title="Hide to tray (Esc)" aria-label="Hide to tray">−</button>
+      <span class="window-buttons">
+        <button id="hide" class="icon-button" title="Hide to tray (Esc)" aria-label="Hide to tray">−</button>
+        <button id="close" class="icon-button" title="Hide to tray and stop all sound&#10;POST /sound/stop (keeps every task)" aria-label="Hide to tray and stop all sound">×</button>
+      </span>
     </header>
     <nav id="view-controls" class="view-controls" aria-label="Filter and sort tasks" hidden>
       <div class="filters" role="group" aria-label="Show">

@@ -238,22 +238,24 @@ frontend is plain HTML/CSS/JavaScript bundled by Tauri; no Node build step is ne
 - New alerts open the window above other apps, on every Space, including full-screen apps.
 - Each row shows its task state (**Working**, **Input needed**, **Finished**,
   **Failed**, or a dimmed "ignored"/"seen" variant), a short session ID, and its
-  own **Focus**, **Dismiss** (alerting rows only), and **×** buttons. **Dismiss**
-  acknowledges just that task; other tasks keep alerting. **×** removes the row.
+  own **Focus**, **Dismiss** (alerting rows only), and **×** buttons. **Focus**
+  also dismisses its task. **Dismiss** acknowledges just that task; other tasks keep alerting. **×** removes the row.
   Available project/task context is compact; expand **Details** (or **View
   message**) for the full text. Only alerting rows open the window or animate the tray bell.
 - Sound is global. The bar above the status line has **Stop sound** (`POST
   /sound/stop`, retaining every row), **Snooze 1 min**, and **Snooze 5 min**
   (`POST /sound/snooze`), with a countdown while snoozed, plus **Clear all** (`POST
-  /stop`), which removes every row. Below it, an always-visible mute button and
-  slider set the volume for all tasks (`POST /sound/volume`). Each row has a smaller
-  pair of its own (`POST /volume/{id}`); sound plays at the product of the two. Muted
+  /stop`), which removes every row and leaves the window open. Below it, an always-visible mute button and
+  slider set the volume for all tasks (`POST /sound/volume`). The app has no
+  per-row volume; the web interface still sets it (`POST /volume/{id}`). Muted
   alerts still open the window and animate the bell. The footer's **Web API ↗**
   opens the web interface.
 - **×** calls `POST /dismiss/{id}` and removes only that row. The window stays open
   while other entries remain; clearing the last entry hides it.
-- **Hide to tray**, Escape, closing, or minimizing hides the window without
-  dismissing the alert. Its sound keeps playing until stopped, snoozed, or cleared.
+- **Hide to tray** (the header's **−**), Escape, closing, or minimizing hides the
+  window without dismissing the alert. Its sound keeps playing until stopped,
+  snoozed, or cleared. The header's **×** hides the window and also stops sound,
+  like **Stop sound** (`POST /sound/stop`, every row stays).
 - Clicking the bell tray icon recalls the status list. Right-click opens the
   Show Notifications / Hide to Tray / Quit menu. During an active alert,
   the bell turns gold, gently tilts left and right, and ripples sound waves until the
@@ -277,8 +279,8 @@ The **Focus** button beside an alert brings you back to its originating app on
 macOS. It tries a terminal session, TTY, window ID, window title, then the app,
 using whichever hints are available. A closed session or window falls back to
 the broader target. Focus keeps the notification window visible so you can
-interact with the terminal and click **Stop sound** or **×** later. It does not
-dismiss the alert or stop its sound. Alerts without origin details still work
+interact with the terminal and click **×** later. It also dismisses that alert
+(`POST /acknowledge/{id}`), which stops its sound; other tasks keep alerting. Alerts without origin details still work
 and show a disabled Focus button.
 
 The status POST endpoints accept an optional `origin` object. Every field

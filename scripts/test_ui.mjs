@@ -376,42 +376,33 @@ test('sorts group attention or work first and flip newest/oldest within the orde
 // Arguments come from the page's VM realm; JSON makes them comparable here.
 const lastCall = (page) => JSON.parse(JSON.stringify(page.calls.at(-1)));
 
-test('the global and row volume controls call their own commands and show the service value', async () => {
+test('only the global volume control exists; it calls its command and shows the service value', async () => {
   const page = await ui([notification(), notification('b', { volume: 30, muted: true })], undefined, { alerting: true, volume: 50, muted: false });
   const master = page.element('master-volume');
   assert.equal(master.find('volume-slider').value, '50');
   assert.equal(master.find('volume-value').textContent, '50%');
-  assert.equal(page.row('a').find('volume-slider').value, '100');
-  assert.equal(page.row('b').find('volume-slider').value, '30');
-  assert.equal(page.row('b').find('volume-mute')['aria-pressed'], 'true');
-  assert.match(page.row('b').find('volume-mute').title, /POST \/volume\/\{id\}/);
-  assert.match(page.row('a').find('volume-slider').title, /100% × all tasks 50% = plays at 50%/);
+  assert.equal(page.row('a').find('volume-control'), undefined);
+  assert.equal(page.row('b').find('volume-slider'), undefined);
 
   master.find('volume-slider').value = '20';
   await master.find('volume-slider').handlers.input();
   assert.deepEqual(lastCall(page), ['set_sound_volume', { volume: 20 }]);
   await master.find('volume-mute').handlers.click();
   assert.deepEqual(lastCall(page), ['set_sound_volume', { muted: true }]);
-
-  await page.row('a').find('volume-mute').handlers.click();
-  assert.deepEqual(lastCall(page), ['set_notification_volume', { id: 'a', muted: true }]);
-  page.row('b').find('volume-slider').value = '70';
-  await page.row('b').find('volume-slider').handlers.input();
-  assert.deepEqual(lastCall(page), ['set_notification_volume', { id: 'b', volume: 70 }]);
 });
 
 test('polling does not move a held slider, and a drag sends only the newest value', async () => {
   const sends = [];
   let release;
   const page = await ui([notification()], (command, args) => {
-    if (command !== 'set_notification_volume') return undefined;
+    if (command !== 'set_sound_volume') return undefined;
     sends.push(args.volume);
     return new Promise((resolve) => { release = resolve; });
   });
-  const slider = page.row('a').find('volume-slider');
+  const slider = page.element('master-volume').find('volume-slider');
   slider.handlers.pointerdown();
   for (const value of ['90', '80', '70']) { slider.value = value; slider.handlers.input(); }
-  page.update([notification('a', { volume: 100 })]);
+  page.update([notification('a')], true, { alerting: true, volume: 100 });
   assert.equal(slider.value, '70');
   release();
   await new Promise(setImmediate);
@@ -421,21 +412,11 @@ test('polling does not move a held slider, and a drag sends only the newest valu
   slider.handlers.pointerup();
 });
 
-test('a delayed volume failure stays on its row and offline disables the controls', async () => {
-  let reject;
-  const page = await ui([notification(), notification('b')], (command) => {
-    if (command === 'set_notification_volume') return new Promise((_, r) => { reject = r; });
-  });
-  const pending = page.row('a').find('volume-mute').handlers.click();
-  page.update([notification('c', { session_id: 'session-a' }), notification('b')]);
-  reject(new Error('Service offline'));
-  await pending;
-  assert.equal(page.row('c').find('focus-status').hidden, true);
-  assert.equal(page.row('b').find('focus-status').hidden, true);
-  page.update([notification('c', { session_id: 'session-a' })], false);
-  assert.equal(page.row('c').find('volume-slider').disabled, true);
-  assert.equal(page.row('c').find('volume-mute').disabled, true);
+test('offline disables the global volume control', async () => {
+  const page = await ui([notification()]);
+  page.update([notification()], false);
   assert.equal(page.element('master-volume').find('volume-slider').disabled, true);
+  assert.equal(page.element('master-volume').find('volume-mute').disabled, true);
 });
 
 test('sound status says muted when nothing audible is left, and the bar stays without rows', async () => {
@@ -460,4 +441,16 @@ test('Clear all calls its own command and needs rows and a connection', async ()
   assert.equal(page.element('clear-all').disabled, true);
   page.update([], true);
   assert.equal(page.element('clear-all').disabled, true);
+});
+
+test('header × hides the window and stops all sound; − only hides', async () => {
+  const page = await ui([notification('a')]);
+  await page.element('hide').handlers.click();
+  assert.deepEqual(page.calls.at(-1), ['hide_window', undefined]);
+  assert.ok(!page.calls.some(([name]) => name === 'stop_all_sound'));
+  await page.element('close').handlers.click();
+  const names = page.calls.map(([name]) => name);
+  assert.equal(names.filter((name) => name === 'hide_window').length, 2);
+  assert.ok(names.includes('stop_all_sound'));
+  assert.ok(!names.includes('clear_all_notifications') && !names.includes('dismiss_notification'));
 });

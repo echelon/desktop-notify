@@ -182,7 +182,8 @@ W = web interface at `GET /`, S = `stop-sound` shell alias in
 | `POST /awaiting_user_input`, `/all_tasks_finished`, `/working` | C, X |
 | `POST /task_failed` | C (StopFailure) |
 | `GET /notifications`, `GET /sound` | A, W (polling) |
-| `POST /acknowledge/{id}`, `/dismiss/{id}`, `/sound/snooze`, `/sound/volume`, `/volume/{id}` | A, W (buttons, sliders) |
+| `POST /acknowledge/{id}`, `/dismiss/{id}`, `/sound/snooze`, `/sound/volume` | A, W (buttons, sliders) |
+| `POST /volume/{id}` | W (row sliders) |
 | `POST /focused/{id}` | A (after the Focus button, best-effort) |
 | `POST /sound/stop` | A, W, S (`curl -fsS -m 1 -X POST http://127.0.0.1:43110/sound/stop`) |
 | `POST /sound/resume` | W |
@@ -306,14 +307,14 @@ its task start.
   (default), Working first, Last update, or First seen, with ↓/↑ for newest or
   oldest first within that order. Opens on All every launch.
 - **Volume:** an always-visible mute button and slider above the footer set the
-  volume for all tasks, and each row has a smaller pair for itself. Sound plays at
-  their product and changes live. A row that is muted or at zero is skipped, so the
+  volume for all tasks; the tray app has no per-row control. The web interface
+  also has a per-row pair, and sound plays at the product, changing live. A row that is muted or at zero is skipped, so the
   sound falls through to the next audible row; its session keeps the setting until
   the row is cleared. Global mute silences the running loop, which keeps escalating.
-  Muted alerts still open the window and animate the bell. The web interface has
-  the same controls. Settings survive restarts through the task backup, not reboots.
-- **Row buttons:** **Focus** returns to the agent's terminal and changes nothing
-  else (afterwards it only reports the time through `POST /focused/{id}`). **Dismiss** (alerting rows only) acknowledges that row; others keep
+  Muted alerts still open the window and animate the bell. Settings survive restarts through the task backup, not reboots.
+- **Row buttons:** **Focus** returns to the agent's terminal and also Dismisses
+  that row (`POST /acknowledge/{id}`, so its sound stops; other rows keep
+  alerting), then reports the time through `POST /focused/{id}`. **Dismiss** (alerting rows only) acknowledges that row; others keep
   alerting. **×** (Clear) removes the row.
 - **Web interface** (`GET /`): the same tasks and sound controls in a browser,
   plus Clear all, Resume, the REST reference, curl examples, and a "last request"
@@ -329,8 +330,9 @@ its task start.
   gap, jitter, and escalation schedules). Questions and failures use the await
   sound; finished turns use the done sound.
 - **Window and tray:** a frameless, always-on-top window on every Space and over
-  full-screen apps. Only new alerting rows open it. Clearing the last row hides
-  it. Hide, Escape, and closing send it to the tray, which recalls it. The tray
+  full-screen apps. Only new alerting rows open it. Clearing the last row with its ×
+  hides it; **Clear all** keeps it open ("All caught up"). Hide (header −), Escape, and closing send it to the tray, which recalls it;
+  the header × also stops sound (`POST /sound/stop`). The tray
   tooltip counts tasks needing attention, and the bell turns gold, gently tilts
   left and right, and ripples sound waves while any row is alerting, unless
   snoozed or offline. The app reconnects after service restarts and keeps its
@@ -401,7 +403,8 @@ when the row's Focus button is clicked:
    to its Space or full-screen space. It works across Ghostty windows and tmux
    clients.
 3. A tmux failure still focuses the window, with a warning on the row. Focus
-   never hides, silences, or dismisses the row.
+   never hides or clears the row. It does Dismiss it (acknowledge), stopping its
+   sound, at the same time as the native focus so an offline service never delays it.
 
 Rows captured before a capture improvement keep their old, weaker origin. They
 become exact at the session's next hook event.
