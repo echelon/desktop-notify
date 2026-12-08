@@ -35,6 +35,7 @@ const CLAUDE_MASCOT = [' ▐▛███▜▌', '▝▜█████▛▘', 
 const AGENTS = {
   claude_code: { label: 'Claude Code', path: CLAUDE_MASCOT, viewBox: '1 0 16 10' },
   codex: { label: 'Codex', src: 'assets/codex.svg' },
+  gemini: { label: 'Gemini', src: 'assets/gemini.svg' },
 };
 
 function agentMark(agent) {

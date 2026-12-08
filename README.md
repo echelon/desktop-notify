@@ -1,7 +1,7 @@
 # desktop-notify
 
 A local REST API for getting an agent user's attention, with looping sounds,
-a Rust/Tauri tray app, and global Codex CLI and Claude Code hooks.
+a Rust/Tauri tray app, and global Codex CLI, Claude Code, and Antigravity (Gemini) hooks.
 
 This Rust workspace starts with
 [`agent-notify-server`](crates/agent_notify_server/README.md), copied from ArtCraft.
@@ -53,9 +53,9 @@ a service restart, but not a reboot.
 - Every row has a `state`: `working` (busy, quiet), `input_needed`, `done`,
   `failed` (alerting), or the quiet `input_needed_ignored`, `done_acknowledged`,
   `failed_acknowledged`.
-- `agent` is `claude_code` or `codex` (unrecognized values read back as
+- `agent` is `claude_code`, `codex`, or `gemini` (unrecognized values read back as
   `unknown`). A row keeps its agent when an update omits it, and the app shows a
-  small Claude or Codex mark beside the state.
+  small Claude, Codex, or Gemini mark beside the state.
 - `times` holds optional service-assigned RFC 3339 timestamps: `tracked_since`,
   `updated_at`, `task_started_at`, `task_finished_at`, `waiting_since`,
   `dismissed_at`, `last_request_at`, `user_action_at` (Dismiss/Stop sound/Focus in
@@ -196,6 +196,21 @@ called the now-removed sound-only `/loop_*` endpoints and `/stop`, which created
 no status row and cleared every agent's row. Start a new Claude Code session afterwards. Stop rows
 use Claude's final message (falling back to its transcript) and its latest prompt
 as the current task.
+
+### Antigravity / Gemini
+
+```sh
+python3 scripts/install_hooks.py --gemini            # Preview
+python3 scripts/install_hooks.py --gemini --install  # Install with a backup
+```
+
+This adds a `desktop-notify` hook entry to **`~/.gemini/config/hooks.json`** (or
+`$GEMINI_CONFIG_DIR/hooks.json`), preserving unrelated hooks. It wires
+`PreToolUse` (`ask_question` and structured question tools), `PostToolUse` (`*`),
+`PreInvocation` (marks the session `working` at the start of each turn), and
+`Stop` (reports `done`, `failed` on errors/limits, or `input_needed` if the
+closing paragraph asks a question, reading the final `PLANNER_RESPONSE` from
+`transcriptPath`). Start a new session afterwards.
 
 | Codex event | API |
 | --- | --- |

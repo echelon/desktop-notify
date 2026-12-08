@@ -3,7 +3,8 @@
 
 The explicit --install option registers trust only for these exact definitions,
 using hashes returned by the installed Codex version (never bypassing trust).
---claude targets Claude Code's settings.json instead; it has no trust registry.
+--claude targets Claude Code's settings.json instead; --gemini targets
+Antigravity's ~/.gemini/config/hooks.json. Neither has a trust registry.
 """
 import argparse
 from datetime import datetime
@@ -28,8 +29,12 @@ HOOK_SCRIPT = str(ROOT / "scripts/codex_hook.py")
 # Each install self-reports its agent; the hook's environment detection is a fallback.
 COMMAND = shlex.join([sys.executable, HOOK_SCRIPT, "--agent", "codex"])
 CLAUDE_COMMAND = shlex.join([sys.executable, HOOK_SCRIPT, "--agent", "claude_code"])
+GEMINI_COMMAND = shlex.join([sys.executable, HOOK_SCRIPT, "--agent", "gemini"])
 OLD_COMMAND = "for i in 1 2 3; do afplay /Users/bt/dev/storyteller/artcraft/frontend/apps/artcraft/app/public/resources/sound/smrpg_flower.wav ; sleep 0.5; done &"
 MATCHER = r"(^|.*[._])(request_user_input(_async)?|AskUserQuestion)$"
+GEMINI_MATCHER = r"(^|.*[._])(ask_question|request_user_input(_async)?|AskUserQuestion)$"
+GEMINI_HOOK_NAME = "desktop-notify"
+GEMINI_HOOKS = Path(os.environ.get("GEMINI_CONFIG_DIR", Path.home() / ".gemini/config")) / "hooks.json"
 STATUS = "Notifying through Desktop Notify"
 # (event, matcher, timeout seconds, status message). Alerts may cold-build and
 # start the service, hence 720 s. Working updates never start it, so they get
@@ -110,6 +115,33 @@ def install_claude():
     temporary.write_text(json.dumps(document, indent=2) + "\n")
     temporary.replace(CLAUDE_SETTINGS)
     print(f"Claude Code hooks: {CLAUDE_SETTINGS}")
+
+
+def gemini_configuration():
+    """Antigravity global hooks.json: top-level named hooks, grouped tool events, flat lifecycle events."""
+    document = json.loads(GEMINI_HOOKS.read_text()) if GEMINI_HOOKS.exists() else {}
+    handler = lambda timeout: {"type": "command", "command": GEMINI_COMMAND, "timeout": timeout}
+    document[GEMINI_HOOK_NAME] = {
+        "PreToolUse": [{"matcher": GEMINI_MATCHER, "hooks": [handler(720)]}],
+        "PostToolUse": [{"matcher": "*", "hooks": [handler(10)]}],
+        "PreInvocation": [handler(30)],
+        "Stop": [handler(720)],
+    }
+    return document
+
+
+def install_gemini():
+    document = gemini_configuration()
+    if GEMINI_HOOKS.exists():
+        backup = GEMINI_HOOKS.with_name(GEMINI_HOOKS.name + ".desktop-notify-backup-"
+                                        + datetime.now().strftime("%Y%m%d-%H%M%S-%f"))
+        shutil.copy2(GEMINI_HOOKS, backup)
+        print(f"Backup: {backup}")
+    GEMINI_HOOKS.parent.mkdir(parents=True, exist_ok=True)
+    temporary = GEMINI_HOOKS.with_suffix(".json.desktop-notify-tmp")
+    temporary.write_text(json.dumps(document, indent=2) + "\n")
+    temporary.replace(GEMINI_HOOKS)
+    print(f"Gemini/Antigravity hooks: {GEMINI_HOOKS}")
 
 
 def own_hooks(rpc):
@@ -202,15 +234,21 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--install", action="store_true")
     mode.add_argument("--verify", action="store_true")
-    parser.add_argument("--claude", action="store_true", help="target Claude Code instead of Codex")
+    target = parser.add_mutually_exclusive_group()
+    target.add_argument("--claude", action="store_true", help="target Claude Code instead of Codex")
+    target.add_argument("--gemini", action="store_true", help="target Antigravity/Gemini (~/.gemini/config/hooks.json)")
     parser.add_argument("--with-guidance", action="store_true", help="also manage Desktop Notify instructions in Codex AGENTS.md")
     args = parser.parse_args()
-    if args.claude and args.with_guidance:
+    if (args.claude or args.gemini) and args.with_guidance:
         parser.error("--with-guidance applies to Codex only")
     if args.claude:
         if args.verify:
             parser.error("--verify applies to Codex hook trust only")
         install_claude() if args.install else print(json.dumps(claude_configuration(), indent=2))
+    elif args.gemini:
+        if args.verify:
+            parser.error("--verify applies to Codex hook trust only")
+        install_gemini() if args.install else print(json.dumps(gemini_configuration(), indent=2))
     elif args.install:
         install(args.with_guidance)
     elif args.verify:

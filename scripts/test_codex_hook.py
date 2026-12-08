@@ -160,6 +160,12 @@ class HookTests(unittest.TestCase):
         self.assertEqual(detect({}, {"CODEX_THREAD_ID": "t"}), "codex")
         self.assertEqual(detect({"transcript_path": "/Users/x/.codex/sessions/2026/a.jsonl"}, {}), "codex")
         self.assertEqual(detect({"transcript_path": "/Users/x/.claude/projects/p/a.jsonl"}, {}), "claude_code")
+        self.assertEqual(detect({}, {"ANTIGRAVITY_AGENT": "1"}), "gemini")
+        self.assertEqual(detect({}, {"ANTIGRAVITY_CONVERSATION_ID": "conv-1"}), "gemini")
+        self.assertEqual(detect({}, {"AI_AGENT": "antigravity-cli"}), "gemini")
+        self.assertEqual(detect({"transcriptPath": "/Users/x/.gemini/antigravity-cli/brain/c/transcript.jsonl"}, {}), "gemini")
+        self.assertEqual(detect({}, {"NOTIFY_AGENT": "gemini", "CLAUDECODE": "1"}), "gemini")
+        self.assertEqual(detect({}, {"CLAUDECODE": "1"}, argv=["--agent", "gemini"]), "gemini")
         self.assertEqual(detect({}, {"NOTIFY_AGENT": "codex", "CLAUDECODE": "1"}), "codex")
         self.assertIsNone(detect({}, {"NOTIFY_AGENT": "$(evil)"}, argv=[]))
         # The installer's self-report wins over environment markers.
@@ -287,6 +293,97 @@ class HookTests(unittest.TestCase):
              patch.object(hook, "ensure_server", side_effect=RuntimeError("build failed")):
             hook.main()
         self.assertIn("build failed", json.loads(output.getvalue())["systemMessage"])
+
+    def test_antigravity_camel_case_events_and_transcript(self):
+        records = [
+            {"type": "USER_INPUT", "source": "USER_EXPLICIT", "created_at": "2026-12-07T23:00:00Z",
+             "content": "<USER_REQUEST>\nEarlier question?\n</USER_REQUEST>"},
+            {"type": "PLANNER_RESPONSE", "content": "Should I proceed?"},
+            {"type": "USER_INPUT", "source": "USER_EXPLICIT", "created_at": "2026-12-07T23:05:00Z",
+             "content": "<USER_REQUEST>\nAdd Gemini support.\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nnow\n</ADDITIONAL_METADATA>"},
+            {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "read_file"}]},
+            {"type": "PLANNER_RESPONSE", "content": "Added **Gemini** support.\nAll tests pass."},
+        ]
+        with tempfile.NamedTemporaryFile("w", suffix=".jsonl") as transcript:
+            transcript.write("\n".join(json.dumps(r) for r in records) + "\n")
+            transcript.flush()
+            # PreInvocation starts working on first invocation, skips later model steps.
+            posts, ensure = self.run_hook({
+                "hookEventName": "PreInvocation", "conversationId": "conv-1", "invocationNum": 1,
+                "cwd": "/work/notify", "lastUserInput": "Add Gemini support.", "transcriptPath": transcript.name,
+            })
+            self.assertEqual(posts[0][0], "/working")
+            self.assertEqual(posts[0][1]["session_id"], "conv-1")
+            self.assertEqual(posts[0][1]["title"], "notify: Add Gemini support.")
+            ensure.assert_not_called()
+            self.assertEqual(self.run_hook({
+                "hookEventName": "PreInvocation", "conversationId": "conv-1", "invocationNum": 2,
+                "cwd": "/work/notify", "lastUserInput": "Add Gemini support.",
+            })[0], [])
+            # PreToolUse on ask_question alerts awaiting input with tool_use_id.
+            posts, ensure = self.run_hook({
+                "hookEventName": "PreToolUse", "conversationId": "conv-1", "workspacePaths": ["/work/notify"],
+                "toolCall": {"id": "call-7", "name": "ask_question",
+                             "args": {"questions": [{"question": "Which logo style?"}]}},
+            })
+            self.assertEqual(posts[0][0], "/awaiting_user_input")
+            self.assertEqual(posts[0][1]["session_id"], "conv-1")
+            self.assertEqual(posts[0][1]["tool_use_id"], "call-7")
+            self.assertEqual(posts[0][1]["message"], "Which logo style?")
+            ensure.assert_called_once()
+            # PostToolUse resumes waiting row with matching tool_use_id.
+            posts, ensure = self.run_hook({
+                "hookEventName": "PostToolUse", "conversationId": "conv-1",
+                "toolCall": {"id": "call-7", "name": "ask_question", "args": {}},
+            })
+            self.assertEqual(posts, [("/working", {"session_id": "conv-1", "only_if_waiting": True, "tool_use_id": "call-7"})])
+            ensure.assert_not_called()
+            # Stop reads the newest PLANNER_RESPONSE from transcriptPath.
+            posts, ensure = self.run_hook({
+                "hookEventName": "Stop", "conversationId": "conv-1", "cwd": "/work/notify",
+                "transcriptPath": transcript.name, "terminationReason": "NO_TOOL_CALL",
+            })
+            self.assertEqual(posts[0][0], "/all_tasks_finished")
+            self.assertEqual(posts[0][1]["message"], "Added Gemini support.\nAll tests pass.")
+            ensure.assert_called_once()
+            # Stop with ERROR or error string reports /task_failed.
+            posts, _ = self.run_hook({
+                "hookEventName": "Stop", "conversationId": "conv-1", "cwd": "/work/notify",
+                "terminationReason": "ERROR", "error": "quota exceeded",
+            })
+            self.assertEqual(posts[0][0], "/task_failed")
+            self.assertEqual(posts[0][1]["message"], "quota exceeded")
+            # Stop with MAX_INVOCATIONS reports /task_failed.
+            posts, _ = self.run_hook({
+                "hookEventName": "Stop", "conversationId": "conv-1", "cwd": "/work/notify",
+                "terminationReason": "MAX_INVOCATIONS",
+            })
+            self.assertEqual(posts[0][0], "/task_failed")
+            self.assertIn("maximum invocations", posts[0][1]["message"])
+            # Stop with USER_CANCELED does not reuse an earlier turn's question.
+            posts, _ = self.run_hook({
+                "hookEventName": "Stop", "conversationId": "conv-1", "cwd": "/work/notify",
+                "transcriptPath": transcript.name, "terminationReason": "USER_CANCELED",
+            })
+            self.assertEqual(posts[0][0], "/all_tasks_finished")
+            self.assertEqual(posts[0][1]["message"], "Canceled by user.")
+
+    def test_antigravity_stop_does_not_cross_user_input_into_earlier_turn(self):
+        records = [
+            {"type": "PLANNER_RESPONSE", "content": "Did you want option A?"},
+            {"type": "USER_INPUT", "source": "USER_EXPLICIT", "created_at": "2026-12-07T23:05:00Z",
+             "content": "<USER_REQUEST>\nDo it now.\n</USER_REQUEST>"},
+            {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "run_command"}]},
+        ]
+        with tempfile.NamedTemporaryFile("w", suffix=".jsonl") as transcript:
+            transcript.write("\n".join(json.dumps(r) for r in records) + "\n")
+            transcript.flush()
+            endpoint, payload = hook.notification_for({
+                "hookEventName": "Stop", "conversationId": "conv-2", "transcriptPath": transcript.name,
+                "terminationReason": "NO_TOOL_CALL",
+            })
+            self.assertEqual(endpoint, "/all_tasks_finished")
+            self.assertEqual(payload["message"], "The agent finished its turn.")
 
 
 if __name__ == "__main__":

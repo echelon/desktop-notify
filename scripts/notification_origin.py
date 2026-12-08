@@ -250,7 +250,7 @@ def capture_origin(env=None, include_registered=True, session_id=None):
     if binding:
         parent, env = binding
     chain = list(ancestry(processes, parent))
-    source_pid = next((pid for pid, _, exe in chain if Path(exe).name in ("codex", "claude")), parent)
+    source_pid = next((pid for pid, _, exe in chain if Path(exe).name in ("codex", "claude", "agy", "gemini")), parent)
     # A shared Codex app-server inherits the terminal environment of whichever
     # client started it, then serves unrelated sessions. Its TMUX/TERM_PROGRAM
     # and even NOTIFY_* hints do not identify the current hook's session. Only

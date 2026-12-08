@@ -132,5 +132,44 @@ class ClaudeInstallTests(unittest.TestCase):
                          {name for name, *_ in install_hooks.CLAUDE_EVENTS})
 
 
+class GeminiInstallTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.hooks_path = Path(temp.name) / "config" / "hooks.json"
+        patch.object(install_hooks, "GEMINI_HOOKS", self.hooks_path).start()
+        self.addCleanup(patch.stopall)
+
+    def test_installs_named_hook_and_preserves_unrelated_entries(self):
+        self.hooks_path.parent.mkdir(parents=True)
+        unrelated = {"PostToolUse": [{"matcher": "run_command", "hooks": [{"type": "command", "command": "./lint.sh"}]}]}
+        self.hooks_path.write_text(json.dumps({"lint-checker": unrelated, "desktop-notify": {"Stop": []}}))
+        install_hooks.install_gemini()
+        document = json.loads(self.hooks_path.read_text())
+        self.assertEqual(document["lint-checker"], unrelated)
+        ours = document[install_hooks.GEMINI_HOOK_NAME]
+        # Tool events use grouped matcher+hooks; lifecycle events are flat handler lists.
+        self.assertEqual(ours["PreToolUse"][0]["matcher"], install_hooks.GEMINI_MATCHER)
+        self.assertEqual(ours["PreToolUse"][0]["hooks"][0]["command"], install_hooks.GEMINI_COMMAND)
+        self.assertTrue(ours["PreToolUse"][0]["hooks"][0]["command"].endswith("--agent gemini"))
+        self.assertEqual(ours["PreToolUse"][0]["hooks"][0]["timeout"], 720)
+        self.assertEqual(ours["PostToolUse"][0]["matcher"], "*")
+        self.assertEqual(ours["PostToolUse"][0]["hooks"][0]["timeout"], 10)
+        self.assertEqual(ours["PreInvocation"][0]["command"], install_hooks.GEMINI_COMMAND)
+        self.assertEqual(ours["PreInvocation"][0]["timeout"], 30)
+        self.assertEqual(ours["Stop"][0]["command"], install_hooks.GEMINI_COMMAND)
+        self.assertEqual(ours["Stop"][0]["timeout"], 720)
+        self.assertEqual(len(list(self.hooks_path.parent.glob("hooks.json.desktop-notify-backup-*"))), 1)
+        # Reinstalling is idempotent.
+        install_hooks.install_gemini()
+        self.assertEqual(json.loads(self.hooks_path.read_text())[install_hooks.GEMINI_HOOK_NAME], ours)
+
+    def test_creates_config_directory_when_absent(self):
+        install_hooks.install_gemini()
+        document = json.loads(self.hooks_path.read_text())
+        self.assertEqual(set(document[install_hooks.GEMINI_HOOK_NAME]),
+                         {"PreToolUse", "PostToolUse", "PreInvocation", "Stop"})
+
+
 if __name__ == "__main__":
     unittest.main()

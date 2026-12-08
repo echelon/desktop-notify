@@ -101,11 +101,17 @@ def message_text(item):
 def user_request(value):
     if not isinstance(value, str):
         return None
+    # Antigravity transcripts wrap the prompt in <USER_REQUEST> alongside metadata tags.
+    match = re.search(r"<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>", value, flags=re.S)
+    if match:
+        value = match.group(1)
     # Bootstrap context is sent with the user role too; it isn't the user's task.
     # Claude Code also records slash-command echoes/output as user text.
     if value.lstrip().startswith(("# AGENTS.md instructions", "<INSTRUCTIONS>", "<command-", "<local-command-")):
         return None
-    value = re.sub(r"<(environment_context|environment_details|user_instructions|system-reminder)>.*?</\1>", "", value, flags=re.S)
+    value = re.sub(
+        r"<(environment_context|environment_details|user_instructions|system-reminder|ADDITIONAL_METADATA|USER_SETTINGS_CHANGE)>.*?</\1>",
+        "", value, flags=re.S)
     return text(value, LIMITS["current_ask"])
 
 
@@ -154,7 +160,9 @@ def turn_started_at(path):
             record = json.loads(line)
             stamp = record.get("timestamp")
             payload = record.get("payload")
-            if record.get("type") == "event_msg" and isinstance(payload, dict) and payload.get("type") == "task_started":
+            if record.get("type") == "USER_INPUT":
+                started = record.get("created_at") or stamp
+            elif record.get("type") == "event_msg" and isinstance(payload, dict) and payload.get("type") == "task_started":
                 started = stamp
             elif record.get("type") == "system" and record.get("subtype") in ("stop_hook_summary", "turn_duration"):
                 started = None
@@ -178,6 +186,13 @@ def transcript_context(path):
     for line in transcript_tail(path):
         try:
             record = json.loads(line)
+            if record.get("type") == "USER_INPUT":
+                # Antigravity: explicit user prompts carry USER_EXPLICIT; skip system wakeups.
+                if record.get("source") in (None, "USER_EXPLICIT"):
+                    request = user_request(record.get("content"))
+                    if request:
+                        result = {"current_ask": request}
+                continue
             if record.get("type") == "user" and not record.get("isMeta"):
                 # Claude Code: prompts are string content or text blocks.
                 request = claude_prompt(record)
@@ -221,9 +236,11 @@ def capture_context(event, env=None):
     env = os.environ if env is None else env
     # Explicit hook context/env values take precedence over best-effort discovery.
     explicit = event.get("context") if isinstance(event.get("context"), dict) else {}
-    cwd = directory_text(explicit.get("cwd", env.get("NOTIFY_CWD", event.get("cwd"))))
-    result = transcript_context(event.get("transcript_path"))
-    prompt = user_request(event.get("prompt"))
+    workspaces = event.get("workspacePaths")
+    fallback_cwd = workspaces[0] if isinstance(workspaces, list) and workspaces else None
+    cwd = directory_text(explicit.get("cwd", env.get("NOTIFY_CWD", event.get("cwd") or fallback_cwd)))
+    result = transcript_context(event.get("transcript_path") or event.get("transcriptPath"))
+    prompt = user_request(event.get("prompt") or event.get("lastUserInput"))
     if prompt:
         result["current_ask"] = prompt
     if cwd:

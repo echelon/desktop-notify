@@ -112,7 +112,7 @@ keyed by `session_id`; omitted IDs share one legacy "unassigned" row. Named
 sessions keep `context`, `origin`, and `agent` when an update omits them.
 `context` fields (`cwd`, `work_arc`, `current_ask`, `repo_name`,
 `repo_description`) merge: omitted means unchanged, and a blank string clears.
-`agent` is `claude_code` or `codex`; other values read back as `unknown`.
+`agent` is `claude_code`, `codex`, or `gemini`; other values read back as `unknown`.
 `origin` fields are listed under Focus below.
 
 `times` holds service-assigned timestamps (chrono `DateTime<Utc>`, RFC 3339 on
@@ -218,20 +218,20 @@ Hooks skip or adapt new calls on older services (`codex_hook.compatible`).
 
 ### Design
 
-Agents never call the API directly. Codex and Claude Code run a **hook
-command** on lifecycle events. The command is the same script for both,
-`scripts/codex_hook.py --agent <codex|claude_code>`. It reads the event JSON on
-stdin (both agents use the same field names), decides the endpoint, adds
+Agents never call the API directly. Codex, Claude Code, and Antigravity (Gemini) run a **hook
+command** on lifecycle events. The command is the same script for all three,
+`scripts/codex_hook.py --agent <codex|claude_code|gemini>`. It reads the event JSON on
+stdin (normalizing Antigravity's camelCase protojson fields onto the shared names), decides the endpoint, adds
 context and origin, and posts to the API. It always prints `{}` (or a
 `systemMessage` on failure) and never grants, denies, or blocks anything.
 
 | Agent event | Endpoint | Resulting state |
 | --- | --- | --- |
-| UserPromptSubmit | `/working` with the prompt as title/message | `working` |
+| UserPromptSubmit / PreInvocation (first invocation of a turn) | `/working` with the prompt as title/message | `working` |
 | PermissionRequest | `/awaiting_user_input` (+ `tool_use_id`) | `input_needed` |
-| PreToolUse matching `(^\|.*[._])(request_user_input(_async)?\|AskUserQuestion)$` | `/awaiting_user_input` (+ `tool_use_id`) | `input_needed` |
+| PreToolUse matching `(^\|.*[._])(ask_question\|request_user_input(_async)?\|AskUserQuestion)$` | `/awaiting_user_input` (+ `tool_use_id`) | `input_needed` |
 | PostToolUse (except `request_user_input_async`'s immediate return) | `/working` with `only_if_waiting` (+ `tool_use_id`) | `input_needed*` → `working`, else no change |
-| Stop (turn finished) | `/all_tasks_finished`, or `/awaiting_user_input` only if the message's closing paragraph asks a question or requests input | `done` / `input_needed` |
+| Stop (turn finished) | `/all_tasks_finished`, `/task_failed` on Antigravity `ERROR`/limit stops, or `/awaiting_user_input` only if the message's closing paragraph asks a question or requests input | `done` / `failed` / `input_needed` |
 | StopFailure (Claude Code only; Codex has no such event) | `/task_failed` | `failed` |
 
 Principles:
@@ -252,15 +252,16 @@ Principles:
   question in the closing paragraph, because Stop classification reads only that.
 - **Agent identity is self-reported.** The installer writes `--agent <name>` into
   each agent's command. The fallbacks are `NOTIFY_AGENT`, then the agent's
-  environment (`CLAUDECODE`, `AI_AGENT`, `CODEX_THREAD_ID`), then the transcript
+  environment (`CLAUDECODE`, `AI_AGENT`, `CODEX_THREAD_ID`, `ANTIGRAVITY_AGENT`,
+  `ANTIGRAVITY_CONVERSATION_ID`, `GEMINI_CLI`), then the transcript
   location.
-- **What a hook sends:** `session_id` from the event. `message` is Stop's
-  `last_assistant_message`; if Claude omits it, the hook uses the newest assistant
-  text in `transcript_path`. `context` comes from `notification_context.py`: cwd,
+- **What a hook sends:** `session_id` from the event (`conversationId` for Antigravity). `message` is Stop's
+  `last_assistant_message`; if Claude or Antigravity omits it, the hook uses the newest assistant
+  text in `transcript_path` (`transcriptPath`). `context` comes from `notification_context.py`: cwd,
   repo metadata from manifests or README, and `current_ask` from the latest real
-  prompt in either transcript format. `origin` comes from `notification_origin.py`
+  prompt in Codex, Claude, or Antigravity transcripts. `origin` comes from `notification_origin.py`
   (see Focus). Alerts add `turn_started_at` from `notification_context.turn_started_at`:
-  Codex's latest `task_started` event, or Claude Code's latest typed prompt when
+  Codex's latest `task_started` event, Antigravity's latest `USER_INPUT` step, or Claude Code's latest typed prompt when
   no `stop_hook_summary`/`turn_duration` marker follows it (a turn without its
   own prompt reports nothing rather than an earlier turn's start). Context,
   origin, and turn start are best-effort; their failure never suppresses the alert.
@@ -273,6 +274,7 @@ Install with the installer, never by hand, then start **new** agent sessions
 ```sh
 python3 scripts/install_hooks.py --install           # Codex: ~/.codex/hooks.json + trust hashes
 python3 scripts/install_hooks.py --claude --install  # Claude Code: ~/.claude/settings.json
+python3 scripts/install_hooks.py --gemini --install  # Antigravity/Gemini: ~/.gemini/config/hooks.json
 ```
 
 For persistent Codex guidance, add `--with-guidance` to preview, install, or verify.
@@ -296,7 +298,8 @@ its task start.
 ## Features
 
 - **Rows:** one per session, newest first, showing the state label, the agent
-  mark (orange Claude Code mascot or monochrome OpenAI knot for Codex, beside the state), project
+  mark (orange Claude Code mascot, monochrome OpenAI knot for Codex, or gradient
+  Gemini sparkle, beside the state), project
   (repo name, else cwd basename), short session ID, title, and a one-line current
   task. Details expand to the full message and context. Text is rendered literally.
   Above Details is a live timing line from `times` ("Running for 4m 12s",

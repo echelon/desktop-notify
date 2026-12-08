@@ -2,7 +2,7 @@
 
 Local REST server with looping sounds and actionable desktop alerts for agents.
 See the [workspace README](../../README.md) for the Tauri tray app and the
-installed Codex/Claude Code hooks. Replaces `afplay` bash loops that were
+installed Codex/Claude Code/Antigravity (Gemini) hooks. Replaces `afplay` bash loops that were
 prone to leaving zombie processes — the server owns the audio pipeline and
 exits cleanly with Ctrl+C.
 
@@ -51,7 +51,7 @@ endpoint) is in the workspace [AGENTS.md](../../AGENTS.md#http-api-current-api-v
 
 Rows carry `state` (`working`, `input_needed`, `input_needed_ignored`, `done`,
 `done_acknowledged`, `failed`, `failed_acknowledged`) and optionally `agent`
-(`claude_code`, `codex`, or `unknown`). Updates replace only the matching
+(`claude_code`, `codex`, `gemini`, or `unknown`). Updates replace only the matching
 `session_id`; omitted IDs share one unassigned row, and named sessions keep their
 context, origin, and agent when an update omits them. One shared loop plays for
 the newest `input_needed`, else `failed`, else `done` row. A snooze stores its

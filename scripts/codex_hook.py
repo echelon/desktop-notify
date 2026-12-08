@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Codex/Claude Code command hook: consume stdin JSON, ensure server, POST an alert.
+"""Codex/Claude Code/Antigravity (Gemini) command hook: consume stdin JSON, ensure server, POST an alert.
 
 No shell interpolation of conversation data. No third-party Python dependencies.
 """
@@ -16,7 +16,7 @@ import urllib.error
 import urllib.request
 
 from notification_origin import capture_origin
-from notification_context import capture_context, turn_started_at
+from notification_context import capture_context, turn_started_at, user_request
 
 ROOT = Path(__file__).resolve().parents[1]
 # Rolling record of hook decisions for after-the-fact debugging ("why did this
@@ -129,8 +129,9 @@ def clip(text, limit):
 
 
 def last_transcript_text(path, limit=1024 * 1024):
-    """Claude Code fallback when Stop omits last_assistant_message: the newest
-    assistant text in its JSONL transcript. Unreadable/unknown shapes yield None."""
+    """Fallback when Stop omits last_assistant_message: the newest assistant
+    text in a Claude Code or Antigravity JSONL transcript. Unreadable/unknown
+    shapes yield None."""
     try:
         with open(path, "rb") as transcript:
             transcript.seek(0, os.SEEK_END)
@@ -143,7 +144,17 @@ def last_transcript_text(path, limit=1024 * 1024):
             record = json.loads(line)
         except ValueError:
             continue
-        message = record.get("message") if isinstance(record, dict) and record.get("type") == "assistant" else None
+        if not isinstance(record, dict):
+            continue
+        # Antigravity: stop before crossing into an earlier turn's prompt.
+        if record.get("type") == "USER_INPUT":
+            break
+        if record.get("type") == "PLANNER_RESPONSE":
+            content = record.get("content")
+            if isinstance(content, str) and content.strip():
+                return content
+            continue
+        message = record.get("message") if record.get("type") == "assistant" else None
         content = message.get("content") if isinstance(message, dict) else None
         if isinstance(content, list):
             text = "\n\n".join(c.get("text", "") for c in content if isinstance(c, dict) and c.get("type") == "text")
@@ -171,7 +182,32 @@ def record(entry):
         pass
 
 
-AGENTS = ("claude_code", "codex")
+AGENTS = ("claude_code", "codex", "gemini")
+
+
+def normalize_event(raw):
+    """Map Antigravity's camelCase protojson fields onto the hook's snake_case names."""
+    if not isinstance(raw, dict):
+        return {}
+    event = dict(raw)
+    for snake, camel in (("hook_event_name", "hookEventName"), ("session_id", "conversationId"),
+                         ("transcript_path", "transcriptPath"), ("prompt", "lastUserInput"),
+                         ("termination_reason", "terminationReason"), ("invocation_num", "invocationNum")):
+        if event.get(snake) is None and camel in event:
+            event[snake] = event[camel]
+    if not event.get("cwd"):
+        workspaces = event.get("workspacePaths")
+        if isinstance(workspaces, list) and workspaces and isinstance(workspaces[0], str):
+            event["cwd"] = workspaces[0]
+    tool_call = event.get("toolCall")
+    if isinstance(tool_call, dict):
+        if event.get("tool_name") is None and "name" in tool_call:
+            event["tool_name"] = tool_call["name"]
+        if event.get("tool_use_id") is None and "id" in tool_call:
+            event["tool_use_id"] = tool_call["id"]
+        if event.get("tool_input") is None and "args" in tool_call:
+            event["tool_input"] = tool_call["args"]
+    return event
 
 
 def self_reported_agent(argv=None):
@@ -186,6 +222,7 @@ def self_reported_agent(argv=None):
 def detect_agent(event, env=None, argv=None):
     """Which agent ran this hook: its self-report first, then an explicit
     override, then the agent's own environment and transcript markers."""
+    event = normalize_event(event)
     env = os.environ if env is None else env
     reported = self_reported_agent(argv)
     if reported:
@@ -197,11 +234,16 @@ def detect_agent(event, env=None, argv=None):
         return "claude_code"
     if env.get("CODEX_THREAD_ID") or ai_agent.startswith("codex"):
         return "codex"
+    if (env.get("ANTIGRAVITY_AGENT") == "1" or env.get("ANTIGRAVITY_CONVERSATION_ID")
+            or env.get("GEMINI_CLI") or ai_agent.startswith(("gemini", "antigravity"))):
+        return "gemini"
     transcript = str(event.get("transcript_path") or "")
     if "/.claude/" in transcript:
         return "claude_code"
     if "/.codex/" in transcript:
         return "codex"
+    if "/.gemini/" in transcript:
+        return "gemini"
     return None
 
 
@@ -210,9 +252,21 @@ def closing_paragraph(message):
     return paragraphs[-1] if paragraphs else ""
 
 
+LIMIT_REASONS = {
+    "MAX_INVOCATIONS": "Stopped: reached maximum invocations.",
+    "MAX_FORCED_INVOCATIONS": "Stopped: reached maximum forced invocations.",
+    "MAX_TOKEN_BUDGET_EXCEEDED": "Stopped: exceeded token budget.",
+}
+
+
+def session_id_for(event):
+    return event.get("session_id") or os.environ.get("CODEX_THREAD_ID") or os.environ.get("ANTIGRAVITY_CONVERSATION_ID")
+
+
 def notification_for(event):
+    event = normalize_event(event)
     name = event.get("hook_event_name")
-    tool = event.get("tool_name", "")
+    tool = event.get("tool_name") or ""
     args = event.get("tool_input") or {}
     if isinstance(args, str):
         try:
@@ -221,28 +275,49 @@ def notification_for(event):
             args = {}
     cwd = Path(event.get("cwd") or "work").name
     if name == "Stop":
-        message = (event.get("last_assistant_message") or last_transcript_text(event.get("transcript_path"))
-                   or "The agent finished its turn.")
-        # Stop can be a plain-text question when the structured input tool is
-        # unavailable. Judge only the closing paragraph, where such a request
-        # goes: a finished summary may mention "waiting for your approval" in
-        # passing, and that turn is done.
-        closing = closing_paragraph(message)
-        awaiting = closing.endswith("?") or re.search(
-            r"(?i)\b(waiting for your|awaiting your|need your (?:input|approval|confirmation|response))\b", closing)
-        endpoint = "/awaiting_user_input" if awaiting else "/all_tasks_finished"
+        reason = event.get("termination_reason") or ""
+        error = event.get("error")
+        if reason == "ERROR" or (isinstance(error, str) and error.strip()):
+            details = [event.get(k) for k in ("error", "error_details", "last_assistant_message")]
+            message = "\n\n".join(str(d) for d in details if d) or "The turn ended with an error."
+            endpoint = "/task_failed"
+        elif reason in LIMIT_REASONS:
+            last_text = event.get("last_assistant_message") or last_transcript_text(event.get("transcript_path"))
+            message = f"{LIMIT_REASONS[reason]}\n\n{last_text}" if last_text else LIMIT_REASONS[reason]
+            endpoint = "/task_failed"
+        elif reason == "USER_CANCELED":
+            message = "Canceled by user."
+            endpoint = "/all_tasks_finished"
+        else:
+            message = (event.get("last_assistant_message") or last_transcript_text(event.get("transcript_path"))
+                       or "The agent finished its turn.")
+            # Stop can be a plain-text question when the structured input tool is
+            # unavailable. Judge only the closing paragraph, where such a request
+            # goes: a finished summary may mention "waiting for your approval" in
+            # passing, and that turn is done.
+            closing = closing_paragraph(message)
+            awaiting = closing.endswith("?") or re.search(
+                r"(?i)\b(waiting for your|awaiting your|need your (?:input|approval|confirmation|response))\b", closing)
+            endpoint = "/awaiting_user_input" if awaiting else "/all_tasks_finished"
     elif name == "StopFailure":
         # Claude Code: the turn ended on an API error (rate limit, overload, ...).
         details = [event.get(k) for k in ("error", "error_details", "last_assistant_message")]
         message = "\n\n".join(str(d) for d in details if d) or "The turn ended with an error."
         endpoint = "/task_failed"
-    elif name in ("UserPromptSubmit", "PostToolUse"):
+    elif name in ("UserPromptSubmit", "PostToolUse", "PreInvocation"):
+        # Antigravity fires PreInvocation before every model call in a turn.
+        # Only report /working on the first invocation (0- or 1-based) so multi-
+        # step turns do not re-run origin/context discovery on every LLM step.
+        if name == "PreInvocation":
+            invocation = event.get("invocation_num")
+            if invocation is not None and invocation not in (0, 1):
+                return None
         # The async question tool returns as soon as the question is displayed,
         # before the user answers. Its PostToolUse must leave the alert waiting;
         # the subsequent UserPromptSubmit (or a final Stop) supplies the update.
         if name == "PostToolUse" and re.search(r"(^|.*[._])request_user_input_async$", tool):
             return None
-        session_id = event.get("session_id") or os.environ.get("CODEX_THREAD_ID")
+        session_id = session_id_for(event)
         if not isinstance(session_id, str) or not session_id.strip():
             return None  # /working updates one session's row; there is none to update.
         if name == "PostToolUse":
@@ -252,7 +327,9 @@ def notification_for(event):
             if isinstance(event.get("tool_use_id"), str) and event["tool_use_id"]:
                 payload["tool_use_id"] = event["tool_use_id"]
             return "/working", payload
-        prompt = plain(event.get("prompt") or "") or "Working"
+        raw_prompt = event.get("prompt") or ""
+        prompt = user_request(raw_prompt) if name == "PreInvocation" else None
+        prompt = prompt or plain(raw_prompt) or "Working"
         first_line = next((line.strip() for line in prompt.splitlines() if line.strip()), "Working")
         return "/working", {"session_id": session_id, "title": clip(f"{cwd}: {first_line}", 120),
                             "message": clip(prompt, 4000)}
@@ -261,7 +338,7 @@ def notification_for(event):
         command = args.get("command") or args.get("cmd")
         message = description + (f"\n\n{command}" if isinstance(command, str) else "")
         endpoint = "/awaiting_user_input"
-    elif name == "PreToolUse" and re.search(r"(?:request_user_input(?:_async)?|AskUserQuestion)$", tool):
+    elif name == "PreToolUse" and re.search(r"(?:^|[._])(?:ask_question|request_user_input(?:_async)?|AskUserQuestion)$", tool):
         questions = args.get("questions") or []
         message = "\n\n".join(q.get("question") or q.get("title") or "" for q in questions if isinstance(q, dict))
         message = message or args.get("question") or "The agent needs your input to continue."
@@ -271,9 +348,9 @@ def notification_for(event):
     first_line = next((line.strip() for line in plain(message).splitlines() if line.strip()), "Agent update")
     title = clip(event.get("title") or f"{cwd}: {first_line}", 120)
     payload = {"title": title, "message": clip(message, 4000)}
-    # Codex supplies this on Stop, PermissionRequest and PreToolUse alike.
-    # An explicit event ID wins over an inherited parent shell's thread ID.
-    session_id = event.get("session_id") or os.environ.get("CODEX_THREAD_ID")
+    # Codex supplies this on Stop, PermissionRequest and PreToolUse alike;
+    # Antigravity supplies conversationId. An explicit event ID wins over env.
+    session_id = session_id_for(event)
     if isinstance(session_id, str) and session_id.strip():
         payload["session_id"] = session_id
     # Lets only this tool call's completion resume a waiting row (parallel tools).
@@ -319,7 +396,7 @@ def main():
     started = time.monotonic()
     entry = {"time": datetime.now(timezone.utc).isoformat(timespec="milliseconds")}
     try:
-        event = json.load(sys.stdin)
+        event = normalize_event(json.load(sys.stdin))
         entry.update({k: event[k] for k in ("hook_event_name", "session_id", "tool_name", "tool_use_id")
                       if isinstance(event.get(k), str)})
         alert = notification_for(event)

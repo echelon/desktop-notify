@@ -77,6 +77,13 @@ Resolve repository paths from `__file__`, since hooks run from other directories
 - `install_hooks.py --claude` writes the same hooks to Claude Code's
   `settings.json` (honor `CLAUDE_CONFIG_DIR`); it has no trust step. It must
   remove legacy `agent_notify*.sh` hooks, which clear every row via `/stop`.
+- `install_hooks.py --gemini` writes a top-level `desktop-notify` entry to
+  Antigravity's `~/.gemini/config/hooks.json` (honor `GEMINI_CONFIG_DIR`), using
+  grouped `PreToolUse`/`PostToolUse` matchers and flat `PreInvocation`/`Stop`
+  handler lists. `codex_hook.py` normalizes Antigravity's camelCase protojson
+  fields (`hookEventName`, `conversationId`, `transcriptPath`, `lastUserInput`,
+  `toolCall`, `terminationReason`) and reads `PLANNER_RESPONSE`/`USER_INPUT`
+  transcript records.
 - `install_hooks.py` previews by default. Preserve unrelated hooks/configuration,
   including the separate top-level notify integration, and create timestamped
   backups before installation. Use `codex_rpc.py` and the installed Codex config

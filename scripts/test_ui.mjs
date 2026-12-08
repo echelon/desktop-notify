@@ -231,6 +231,7 @@ test('rows show a small mark for the reporting agent, and none when unknown', as
   const page = await ui([
     notification('a', { agent: 'claude_code' }),
     notification('b', { agent: 'codex' }),
+    notification('g', { agent: 'gemini' }),
     notification('c'),
     notification('d', { agent: 'unknown' }),
   ]);
@@ -242,6 +243,10 @@ test('rows show a small mark for the reporting agent, and none when unknown', as
   assert.equal(icon('a').title, 'Claude Code');
   assert.equal(icon('a').children[0].class, 'agent-mark claude_code');
   assert.equal(icon('b').title, 'Codex');
+  assert.equal(icon('g').hidden, false);
+  assert.equal(icon('g').title, 'Gemini');
+  assert.equal(icon('g').children[0].class, 'agent-mark gemini');
+  assert.equal(icon('g').children[0].src, 'assets/gemini.svg');
   for (const id of ['c', 'd']) {
     assert.equal(icon(id).hidden, true);
     assert.equal(icon(id).children.length, 0);
@@ -252,6 +257,9 @@ test('rows show a small mark for the reporting agent, and none when unknown', as
   assert.equal(icon('a').children[0], mark);
   page.update([notification('a', { agent: 'codex' })]);
   assert.equal(icon('a').children[0].class, 'agent-mark codex');
+  assert.equal(icon('a').children.length, 1);
+  page.update([notification('a', { agent: 'gemini' })]);
+  assert.equal(icon('a').children[0].class, 'agent-mark gemini');
   assert.equal(icon('a').children.length, 1);
 });
 

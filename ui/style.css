@@ -52,7 +52,7 @@ main { flex: 1; min-height: 0; overflow: auto; padding: 5px 16px; }
 /* The wide mascot needs its own aspect ratio to match the knot's visual height. */
 .agent-icon[data-agent="claude_code"] { width: 21px; height: 17px; }
 .agent-mark.claude_code { fill: #d97757; stroke: none; shape-rendering: crispEdges; }
-.agent-icon[data-agent="codex"] { width: 17px; height: 17px; }
+.agent-icon[data-agent="codex"], .agent-icon[data-agent="gemini"] { width: 17px; height: 17px; }
 .agent-icon img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .notification.quiet .agent-icon { opacity: .6; }
 .eyebrow { display: flex; align-items: center; gap: 8px; margin-bottom: 5px; font-size: 10px; }

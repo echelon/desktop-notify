@@ -48,6 +48,7 @@ impl TaskState {
 pub enum Agent {
   ClaudeCode,
   Codex,
+  Gemini,
   /// A value from a newer producer; kept so an older consumer still accepts the row.
   #[serde(other)]
   Unknown,
@@ -526,10 +527,15 @@ mod tests {
     assert_eq!(row(""), None);
     assert_eq!(row(r#","agent":"claude_code""#), Some(Agent::ClaudeCode));
     assert_eq!(row(r#","agent":"codex""#), Some(Agent::Codex));
+    assert_eq!(row(r#","agent":"gemini""#), Some(Agent::Gemini));
     assert_eq!(row(r#","agent":"gemini_cli""#), Some(Agent::Unknown));
     assert_eq!(
       serde_json::to_string(&Agent::ClaudeCode).unwrap(),
       r#""claude_code""#
+    );
+    assert_eq!(
+      serde_json::to_string(&Agent::Gemini).unwrap(),
+      r#""gemini""#
     );
   }
 }

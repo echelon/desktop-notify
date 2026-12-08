@@ -126,7 +126,7 @@
       <tr><td><code>POST /working</code></td><td><code>{session_id, title?, message?, context?, origin?, agent?, only_if_waiting?, tool_use_id?}</code></td><td>Row becomes <code>working</code>; returns <code>{updated, notification?}</code>. <code>only_if_waiting</code> only resumes a waiting row.</td></tr>
     </table></div>
     <p class="muted">Rows are keyed by <code>session_id</code> (omitted IDs share one row). Title 1–200
-      characters, message 1–4000. <code>agent</code> is <code>claude_code</code> or <code>codex</code>.
+      characters, message 1–4000. <code>agent</code> is <code>claude_code</code>, <code>codex</code>, or <code>gemini</code>.
       <code>context</code>: <code>cwd</code>, <code>work_arc</code>, <code>current_ask</code>,
       <code>repo_name</code>, <code>repo_description</code> (blank clears). <code>origin</code> holds
       terminal/tmux focus hints (see <code>AGENTS.md</code>).</p>
@@ -191,7 +191,7 @@ const STATES = {
   working: ['Working', false], input_needed: ['Input needed', true], input_needed_ignored: ['Input needed · ignored', false],
   done: ['Finished', true], done_acknowledged: ['Finished · seen', false], failed: ['Failed', true], failed_acknowledged: ['Failed · seen', false],
 };
-const AGENTS = { claude_code: 'Claude Code', codex: 'Codex' };
+const AGENTS = { claude_code: 'Claude Code', codex: 'Codex', gemini: 'Gemini' };
 const open = new Set();
 let snapshot = { rows: [], sound: {} };
 let busy = false;

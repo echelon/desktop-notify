@@ -99,6 +99,22 @@ class ContextTests(unittest.TestCase):
                                event('2026-09-27T12:30:00.5+02:00', 'task_started'), self.message('user', 'steer mid-turn'))
         self.assertEqual(context.turn_started_at(path), '2026-09-27T10:30:00.500Z')
 
+    def test_antigravity_transcript_extracts_user_request_and_turn_start(self):
+        path = self.transcript(
+            {'step_index': 0, 'source': 'USER_EXPLICIT', 'type': 'USER_INPUT', 'created_at': '2026-12-07T23:00:00Z',
+             'content': '<USER_REQUEST>\nFirst task.\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\ntime\n</ADDITIONAL_METADATA>'},
+            {'step_index': 1, 'source': 'MODEL', 'type': 'PLANNER_RESPONSE', 'content': 'Done.'},
+            {'step_index': 2, 'source': 'USER_EXPLICIT', 'type': 'USER_INPUT', 'created_at': '2026-12-07T23:32:01Z',
+             'content': '<USER_REQUEST>\nAdd Gemini hooks.\n</USER_REQUEST>\n<USER_SETTINGS_CHANGE>\nignore\n</USER_SETTINGS_CHANGE>'},
+            {'step_index': 3, 'source': 'SYSTEM', 'type': 'USER_INPUT', 'created_at': '2026-12-07T23:35:00Z',
+             'content': 'Background task finished'},
+        )
+        self.assertEqual(context.transcript_context(path), {'current_ask': 'Add Gemini hooks.'})
+        self.assertEqual(context.turn_started_at(path), '2026-12-07T23:35:00.000Z')
+        captured = context.capture_context({'workspacePaths': [str(self.repo)], 'transcriptPath': path, 'lastUserInput': 'Override ask'}, {})
+        self.assertEqual(captured['cwd'], str(self.repo))
+        self.assertEqual(captured['current_ask'], 'Override ask')
+
     def test_turn_start_is_absent_for_missing_or_malformed_timestamps(self):
         self.assertIsNone(context.turn_started_at(None))
         self.assertIsNone(context.turn_started_at(str(self.root / 'missing.jsonl')))

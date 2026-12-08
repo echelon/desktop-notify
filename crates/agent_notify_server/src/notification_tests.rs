@@ -952,6 +952,12 @@ async fn the_reporting_agent_is_optional_and_kept_across_updates() {
   )
   .await;
   assert_eq!(resumed["notification"]["agent"], "claude_code");
+  let gemini: Notification = test::call_and_read_body_json(
+    &app,
+    post(r#"{"session_id":"g","title":"T","message":"M","agent":"gemini"}"#),
+  )
+  .await;
+  assert_eq!(gemini.agent, Some(notify_types::Agent::Gemini));
   let unassigned: Notification =
     test::call_and_read_body_json(&app, post(r#"{"title":"T","message":"M"}"#)).await;
   assert_eq!(unassigned.agent, None);
